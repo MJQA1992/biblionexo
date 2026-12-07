@@ -74,6 +74,15 @@
                 <div><button type="submit">Confirmar Devolución</button></div>
             </form>
         </div>
+        <!-- Formulario: Modificar plazo de préstamo (Sprint 2) -->
+        <div class="card">
+            <h2>Modificar Plazo de Préstamo</h2>
+            <form id="form-modificar-prestamo" onsubmit="modificarPrestamo(event)" class="form-grid">
+                <div><label for="mod-prestamo-id">ID Préstamo</label><br><input type="number" id="mod-prestamo-id" min="1" required placeholder="Ej: 1"></div>
+                <div><label for="mod-fecha-limite">Nueva Fecha Límite</label><br><input type="date" id="mod-fecha-limite" required></div>
+                <div><button type="submit">Guardar Nuevo Plazo</button></div>
+            </form>
+        </div>
 
         <div class="card">
             <h2>Consultar Préstamos</h2>
@@ -90,6 +99,7 @@
                         <th>Fecha Préstamo</th>
                         <th>Fecha Límite</th>
                         <th>Devolución / Estado</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody id="tabla-prestamos"></tbody>

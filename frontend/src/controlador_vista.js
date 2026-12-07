@@ -108,6 +108,10 @@ async function cargarPrestamos() {
             <td>${p.fecha_prestamo}</td>
             <td>${p.fecha_limite}</td>
             <td>${p.fecha_devolucion || "Activo"}</td>
+            <td>
+                ${!p.fecha_devolucion ? `<button type="button" onclick="prepararModificacionPrestamo(${p.id}, '${p.fecha_limite}')">Modificar plazo</button>` : ""}
+                <button type="button" onclick="eliminarPrestamo(${p.id})">Eliminar</button>
+            </td>
         </tr>
     `).join("");
 }
@@ -148,6 +152,110 @@ async function devolverPrestamo(event) {
     cargarPrestamos();
 }
 
+/**
+ * Precarga el formulario de modificación con el ID y la fecha límite actual
+ * del préstamo seleccionado desde la tabla.
+ */
+function prepararModificacionPrestamo(prestamoId, fechaLimiteActual) {
+    const inputId = document.getElementById("mod-prestamo-id");
+    const inputFecha = document.getElementById("mod-fecha-limite");
+    inputId.value = prestamoId;
+    inputFecha.value = String(fechaLimiteActual || "").slice(0, 10);
+    inputFecha.scrollIntoView({ behavior: "smooth", block: "center" });
+    inputFecha.focus();
+}
+
+/**
+ * Envía la actualización de la fecha límite de un préstamo activo (PUT).
+ */
+async function modificarPrestamo(event) {
+    event.preventDefault();
+    showFeedback(null, null);
+
+    const prestamoId = parseInt(document.getElementById("mod-prestamo-id").value, 10);
+    const fechaLimite = document.getElementById("mod-fecha-limite").value;
+
+    if (!prestamoId || !fechaLimite) {
+        showFeedback(null, "Debe indicar el ID del préstamo y la nueva fecha límite.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/prestamos/${prestamoId}`, {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify({ fecha_limite: fechaLimite })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo modificar el préstamo.");
+
+        showFeedback(`Plazo del préstamo #${data.id} actualizado al ${data.fecha_limite}.`, null);
+        document.getElementById("form-modificar-prestamo").reset();
+        await cargarPrestamos();
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
+}
+
+/**
+ * Solicita confirmación y elimina físicamente un préstamo sin sanciones (DELETE).
+ */
+async function eliminarPrestamo(prestamoId) {
+    showFeedback(null, null);
+
+    const confirmado = window.confirm(
+        `¿Seguro que desea eliminar el préstamo #${prestamoId}? Esta acción no se puede deshacer.`
+    );
+    if (!confirmado) return;
+
+    try {
+        const res = await fetch(`${API_URL}/prestamos/${prestamoId}`, {
+            method: "DELETE",
+            headers: authHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo eliminar el préstamo.");
+
+        showFeedback(data.mensaje || `Préstamo #${prestamoId} eliminado correctamente.`, null);
+        await cargarPrestamos();
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
+}
+
+/**
+ * Solicita confirmación y elimina físicamente un préstamo sin sanciones (DELETE).
+ */
+async function eliminarPrestamo(prestamoId) {
+    showFeedback(null, null);
+
+    const confirmado = window.confirm(
+        `¿Seguro que desea eliminar el préstamo #${prestamoId}? Esta acción no se puede deshacer.`
+    );
+    if (!confirmado) {
+        return;
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/prestamos/${prestamoId}`, {
+            method: "DELETE",
+            headers: authHeaders(),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.detail || "No se pudo eliminar el préstamo.");
+        }
+
+        showFeedback(
+            data.mensaje || `Préstamo #${prestamoId} eliminado correctamente.`,
+            null
+        );
+        await cargarPrestamos();
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
+}
 // 3. Libros
 async function cargarLibros(q = "") {
     const res = await fetch(`${API_URL}/libros?q=${encodeURIComponent(q)}`, { headers: authHeaders() });

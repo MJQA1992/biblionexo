@@ -12,8 +12,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from app.entidades_bd import Libro, Ejemplar, Prestamo, Usuario, Sancion
-from app.contratos_datos import PrestamoCreate
+from app.contratos_datos import PrestamoCreate, PrestamoUpdate
+from app.entidades_bd import Ejemplar, Libro, Prestamo, Sancion, Usuario
 
 def ejemplar_esta_disponible(db: Session, ejemplar_id: int) -> bool:
     """Indica si un ejemplar no tiene préstamos activos.
@@ -196,3 +196,81 @@ def consultar_prestamos(db: Session, solo_activos: bool = False) -> list[Prestam
     if solo_activos:
         query = query.filter(Prestamo.fecha_devolucion.is_(None))
     return query.order_by(Prestamo.id.desc()).all()
+
+def modificar_prestamo(db: Session, datos: PrestamoUpdate) -> Prestamo:
+    """Modifica la fecha límite (plazo) de un préstamo activo.
+
+    Reglas de negocio:
+    - El préstamo debe existir en base de datos.
+    - No se puede modificar un préstamo ya devuelto (fecha_devolucion != None).
+    - La nueva fecha límite no puede ser anterior a la fecha de préstamo.
+
+    Args:
+        db: Sesión activa de SQLAlchemy.
+        datos: DTO PrestamoUpdate con el identificador y la nueva fecha límite.
+
+    Returns:
+        Instancia actualizada de Prestamo.
+
+    Raises:
+        LookupError: Si no existe un préstamo con el id indicado.
+        ValueError: Si el préstamo ya fue devuelto o la fecha límite es inválida.
+    """
+    prestamo = db.query(Prestamo).filter(Prestamo.id == datos.prestamo_id).first()
+    if prestamo is None:
+        raise LookupError(f"No existe un préstamo registrado con ID {datos.prestamo_id}.")
+
+    if prestamo.fecha_devolucion is not None:
+        raise ValueError("No se puede modificar el plazo de un préstamo ya devuelto.")
+
+    if datos.fecha_limite < prestamo.fecha_prestamo:
+        raise ValueError(
+            "La nueva fecha límite no puede ser anterior a la fecha de préstamo."
+        )
+
+    prestamo.fecha_limite = datos.fecha_limite
+    db.commit()
+    db.refresh(prestamo)
+    return prestamo
+
+
+def eliminar_prestamo(db: Session, prestamo_id: int) -> dict:
+    """Elimina físicamente un registro de préstamo sin sanciones vinculadas.
+
+    Reglas de negocio:
+    - El préstamo debe existir en base de datos.
+    - No se permite eliminar préstamos que tengan sanciones asociadas, para
+      preservar la integridad referencial y el historial disciplinario.
+
+    Args:
+        db: Sesión activa de SQLAlchemy.
+        prestamo_id: Identificador del préstamo a eliminar.
+
+    Returns:
+        Diccionario resumen con los datos básicos del préstamo eliminado.
+
+    Raises:
+        LookupError: Si el préstamo no existe.
+        ValueError: Si existen sanciones asociadas al préstamo.
+    """
+    prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+    if prestamo is None:
+        raise LookupError(f"No existe un préstamo registrado con ID {prestamo_id}.")
+
+    tiene_sancion = (
+        db.query(Sancion).filter(Sancion.prestamo_id == prestamo_id).first()
+    )
+    if tiene_sancion is not None:
+        raise ValueError(
+            "No se puede eliminar el préstamo porque tiene sanciones asociadas."
+        )
+
+    resumen = {
+        "id": prestamo.id,
+        "usuario_id": prestamo.usuario_id,
+        "ejemplar_id": prestamo.ejemplar_id,
+    }
+
+    db.delete(prestamo)
+    db.commit()
+    return resumen

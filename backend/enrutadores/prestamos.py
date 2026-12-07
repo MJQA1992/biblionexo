@@ -10,14 +10,23 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.conexion_bd import get_db
 from app.entidades_bd import Usuario
-from app.contratos_datos import PrestamoCreate, PrestamoCreateRequest, DevolucionRequest
 from app.seguridad_acceso import require_bibliotecario
-from reglas_negocio.reglas_prestamos import (
-    consultar_disponibilidad,
-    agregar_prestamo,
-    registrar_devolucion,
-    consultar_prestamos,
+from app.contratos_datos import (
+    DevolucionRequest,
+    PrestamoCreate,
+    PrestamoCreateRequest,
+    PrestamoUpdate,
+    PrestamoUpdateRequest,
 )
+from reglas_negocio.reglas_prestamos import (
+    agregar_prestamo,
+    consultar_disponibilidad,
+    consultar_prestamos,
+    eliminar_prestamo,
+    modificar_prestamo,
+    registrar_devolucion,
+)
+
 
 router = APIRouter(prefix="/api/v1", tags=["Préstamos y Disponibilidad"])
 
@@ -170,3 +179,55 @@ def devolver_prestamo_endpoint(
         }
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+@router.put("/prestamos/{prestamo_id}")
+def modificar_prestamo_endpoint(
+    prestamo_id: int,
+    payload: PrestamoUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Modifica la fecha límite de un préstamo activo (solo rol Bibliotecario)."""
+    datos = PrestamoUpdate(
+        prestamo_id=prestamo_id,
+        fecha_limite=payload.fecha_limite,
+    )
+    try:
+        prestamo = modificar_prestamo(db, datos)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "id": prestamo.id,
+        "usuario_id": prestamo.usuario_id,
+        "ejemplar_id": prestamo.ejemplar_id,
+        "fecha_prestamo": prestamo.fecha_prestamo.isoformat(),
+        "fecha_limite": prestamo.fecha_limite.isoformat(),
+        "fecha_devolucion": (
+            prestamo.fecha_devolucion.isoformat()
+            if prestamo.fecha_devolucion
+            else None
+        ),
+    }
+
+
+@router.delete("/prestamos/{prestamo_id}")
+def eliminar_prestamo_endpoint(
+    prestamo_id: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Elimina un préstamo sin sanciones asociadas (solo rol Bibliotecario)."""
+    try:
+        eliminado = eliminar_prestamo(db, prestamo_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return {
+        "mensaje": f"Préstamo #{eliminado['id']} eliminado correctamente.",
+        "prestamo": eliminado,
+    }

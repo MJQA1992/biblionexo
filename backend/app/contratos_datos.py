@@ -42,6 +42,13 @@ class PrestamoCreate:
     fecha_prestamo: Optional[date] = None
 
 @dataclass
+class PrestamoUpdate:
+    """DTO desacoplado para actualizar la fecha límite de un préstamo."""
+
+    prestamo_id: int
+    fecha_limite: date
+
+@dataclass
 class SancionCreate:
     """Datos para registrar una sanción, opcionalmente ligada a un préstamo."""
     usuario_id: int
@@ -109,6 +116,11 @@ class DevolucionRequest(BaseModel):
     """Cuerpo de ``POST /api/v1/prestamos/devolver``; sin fecha se usa la de hoy."""
     prestamo_id: int
     fecha_devolucion: Optional[date] = None
+
+class PrestamoUpdateRequest(BaseModel):
+    """Contrato HTTP para modificar el plazo de un préstamo activo."""
+
+    fecha_limite: date
 
 class SancionCreateRequest(BaseModel):
     """Cuerpo de ``POST /api/v1/sanciones``."""
