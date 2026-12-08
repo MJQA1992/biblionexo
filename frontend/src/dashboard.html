@@ -144,32 +144,40 @@
         </div>
     </section>
 
-    <!-- 4. USUARIOS (HU: Agregar usuario, Consultar usuario, Modificar usuario, Eliminar usuario) -->
+    <!-- 4. USUARIOS (HU: Agregar usuario, Consultar usuario, Modificar usuario, Eliminar usuario)
+         Cada campo tiene un <small class="campo-error"> donde controlador_vista.js
+         muestra en rojo el mensaje de validación junto al campo (CA3). -->
     <section id="sec-usuarios" class="tab-section">
         <div class="card">
             <h2>Agregar Usuario</h2>
-            <form onsubmit="crearUsuario(event)" class="form-grid">
-                <div><label>Nombre completo</label><br><input type="text" id="usu-nombre" maxlength="120" required></div>
-                <div><label>Correo</label><br><input type="email" id="usu-correo" maxlength="120" required></div>
+            <form id="form-agregar-usuario" onsubmit="crearUsuario(event)" class="form-grid" novalidate>
+                <div><label for="usu-cedula">Cédula</label><br><input type="text" id="usu-cedula" inputmode="numeric" maxlength="10" placeholder="Solo números"><small class="campo-error" id="usu-cedula-error"></small></div>
+                <div><label for="usu-nombres">Nombres</label><br><input type="text" id="usu-nombres" maxlength="60"><small class="campo-error" id="usu-nombres-error"></small></div>
+                <div><label for="usu-apellidos">Apellidos</label><br><input type="text" id="usu-apellidos" maxlength="60"><small class="campo-error" id="usu-apellidos-error"></small></div>
+                <div><label for="usu-correo">Correo</label><br><input type="email" id="usu-correo" maxlength="120" placeholder="usuario@dominio.com"><small class="campo-error" id="usu-correo-error"></small></div>
+                <div><label for="usu-telefono">Teléfono</label><br><input type="text" id="usu-telefono" inputmode="numeric" maxlength="15" placeholder="Solo números"><small class="campo-error" id="usu-telefono-error"></small></div>
                 <div>
-                    <label>Rol</label><br>
+                    <label for="usu-rol">Rol</label><br>
                     <select id="usu-rol">
                         <option value="Lector">Lector</option>
                         <option value="Bibliotecario">Bibliotecario</option>
                     </select>
                 </div>
-                <div><label>Contraseña inicial</label><br><input type="password" id="usu-password" minlength="8" placeholder="Mínimo 8 caracteres" required></div>
-                <div><button type="submit">Registrar Usuario</button></div>
+                <div><label for="usu-password">Contraseña inicial</label><br><input type="password" id="usu-password" placeholder="Mínimo 8 caracteres"><small class="campo-error" id="usu-password-error"></small></div>
+                <div><button type="submit">Registrar</button></div>
             </form>
         </div>
 
         <!-- Formulario: Modificar usuario (Sprint 2). Los campos vacíos no se modifican. -->
         <div class="card">
             <h2>Modificar Usuario</h2>
-            <form id="form-modificar-usuario" onsubmit="modificarUsuario(event)" class="form-grid">
-                <div><label for="mod-usu-id">ID Usuario</label><br><input type="number" id="mod-usu-id" min="1" required placeholder="Ej: 2"></div>
-                <div><label for="mod-usu-nombre">Nombre completo</label><br><input type="text" id="mod-usu-nombre" maxlength="120"></div>
-                <div><label for="mod-usu-correo">Correo</label><br><input type="email" id="mod-usu-correo" maxlength="120"></div>
+            <form id="form-modificar-usuario" onsubmit="modificarUsuario(event)" class="form-grid" novalidate>
+                <div><label for="mod-usu-id">ID Usuario</label><br><input type="number" id="mod-usu-id" min="1" placeholder="Ej: 2"><small class="campo-error" id="mod-usu-id-error"></small></div>
+                <div><label for="mod-usu-cedula">Cédula</label><br><input type="text" id="mod-usu-cedula" inputmode="numeric" maxlength="10"><small class="campo-error" id="mod-usu-cedula-error"></small></div>
+                <div><label for="mod-usu-nombres">Nombres</label><br><input type="text" id="mod-usu-nombres" maxlength="60"><small class="campo-error" id="mod-usu-nombres-error"></small></div>
+                <div><label for="mod-usu-apellidos">Apellidos</label><br><input type="text" id="mod-usu-apellidos" maxlength="60"><small class="campo-error" id="mod-usu-apellidos-error"></small></div>
+                <div><label for="mod-usu-correo">Correo</label><br><input type="email" id="mod-usu-correo" maxlength="120"><small class="campo-error" id="mod-usu-correo-error"></small></div>
+                <div><label for="mod-usu-telefono">Teléfono</label><br><input type="text" id="mod-usu-telefono" inputmode="numeric" maxlength="15"><small class="campo-error" id="mod-usu-telefono-error"></small></div>
                 <div>
                     <label for="mod-usu-rol">Rol</label><br>
                     <select id="mod-usu-rol">
@@ -178,7 +186,7 @@
                         <option value="Bibliotecario">Bibliotecario</option>
                     </select>
                 </div>
-                <div><label for="mod-usu-password">Nueva contraseña (opcional)</label><br><input type="password" id="mod-usu-password" minlength="8" placeholder="Dejar vacío para no cambiarla"></div>
+                <div><label for="mod-usu-password">Nueva contraseña (opcional)</label><br><input type="password" id="mod-usu-password" placeholder="Dejar vacío para no cambiarla"><small class="campo-error" id="mod-usu-password-error"></small></div>
                 <div><button type="submit">Guardar Cambios</button></div>
             </form>
         </div>
@@ -186,15 +194,17 @@
         <div class="card">
             <h2>Consultar Usuarios</h2>
             <form onsubmit="filtrarUsuarios(event)" class="form-grid" style="margin-bottom:1rem;">
-                <div><input type="text" id="usu-q" placeholder="Nombre o correo"></div>
+                <div><input type="text" id="usu-q" placeholder="Cédula, nombre o correo"></div>
                 <div><button type="submit">Buscar</button></div>
             </form>
             <table>
                 <thead>
                     <tr>
                         <th>ID</th>
-                        <th>Nombre</th>
+                        <th>Cédula</th>
+                        <th>Nombres y Apellidos</th>
                         <th>Correo</th>
+                        <th>Teléfono</th>
                         <th>Rol</th>
                         <th>Acciones</th>
                     </tr>

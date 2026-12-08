@@ -17,9 +17,12 @@ from pydantic import BaseModel, ConfigDict
 # Dataclasses originales para compatibilidad 100% con los servicios y test_sprint1.py
 @dataclass
 class UsuarioCreate:
-    """Datos para registrar un usuario (entrada de usuarios_service.crear_usuario)."""
-    nombre: str
+    """Datos para registrar un usuario (entrada de reglas_usuarios.crear_usuario)."""
+    cedula: str
+    nombres: str
+    apellidos: str
     correo: str
+    telefono: str
     rol: str
     password: str
 
@@ -32,8 +35,11 @@ class UsuarioUpdate:
     """
 
     usuario_id: int
-    nombre: Optional[str] = None
+    cedula: Optional[str] = None
+    nombres: Optional[str] = None
+    apellidos: Optional[str] = None
     correo: Optional[str] = None
+    telefono: Optional[str] = None
     rol: Optional[str] = None
     password: Optional[str] = None
 
@@ -78,24 +84,37 @@ class LoginRequest(BaseModel):
 
 class UsuarioCreateRequest(BaseModel):
     """Cuerpo de ``POST /api/v1/usuarios``; el rol por defecto es Lector."""
-    nombre: str
+    cedula: str
+    nombres: str
+    apellidos: str
     correo: str
+    telefono: str
     rol: str = "Lector"
     password: str
 
 class UsuarioUpdateRequest(BaseModel):
     """Cuerpo de ``PUT /api/v1/usuarios/{usuario_id}``; los campos omitidos no se modifican."""
 
-    nombre: Optional[str] = None
+    cedula: Optional[str] = None
+    nombres: Optional[str] = None
+    apellidos: Optional[str] = None
     correo: Optional[str] = None
+    telefono: Optional[str] = None
     rol: Optional[str] = None
     password: Optional[str] = None
 
 class UsuarioResponse(BaseModel):
-    """Representación pública de un usuario (nunca incluye la contraseña ni su hash)."""
+    """Representación pública de un usuario (nunca incluye la contraseña ni su hash).
+
+    ``nombre`` es el nombre completo (propiedad de la entidad Usuario).
+    """
     id: int
+    cedula: str
+    nombres: str
+    apellidos: str
     nombre: str
     correo: str
+    telefono: str
     rol: str
     creado_en: datetime
     model_config = ConfigDict(from_attributes=True)

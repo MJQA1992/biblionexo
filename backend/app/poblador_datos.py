@@ -33,14 +33,20 @@ def run_seed():
             return
 
         biblio = Usuario(
-            nombre="Bibliotecario Demo",
+            cedula="10000001",
+            nombres="Bibliotecario",
+            apellidos="Demo",
             correo="biblioteca@demo.local",
+            telefono="02120000001",
             rol="Bibliotecario",
             password_hash=hash_password(DEMO_PASSWORD),
         )
         lector = Usuario(
-            nombre="Lector Demo",
+            cedula="20000002",
+            nombres="Lector",
+            apellidos="Demo",
             correo="lector@demo.local",
+            telefono="04140000002",
             rol="Lector",
             password_hash=hash_password(DEMO_PASSWORD),
         )

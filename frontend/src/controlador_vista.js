@@ -303,8 +303,64 @@ async function crearLibro(event) {
 
 // 4. Usuarios
 // Últimos usuarios listados, por id; permite precargar el formulario de
-// modificación sin incrustar nombres o correos en atributos onclick.
+// modificación sin incrustar datos personales en atributos onclick.
 const usuariosListados = new Map();
+
+// Reglas de formato de la HU Registrar Usuario. Son las mismas que valida
+// el backend (reglas_usuarios.py); aquí solo sirven para avisar junto al
+// campo antes de enviar (CA3). El backend siempre vuelve a validar.
+const SOLO_NUMEROS = /^\d+$/;
+const SOLO_LETRAS = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+( [A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*$/;
+const FORMATO_CORREO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const REGLAS_USUARIO = {
+    cedula: v => SOLO_NUMEROS.test(v) ? "" : "La cédula debe contener únicamente números.",
+    nombres: v => SOLO_LETRAS.test(v) ? "" : "Los nombres deben contener únicamente letras.",
+    apellidos: v => SOLO_LETRAS.test(v) ? "" : "Los apellidos deben contener únicamente letras.",
+    correo: v => FORMATO_CORREO.test(v) ? "" : "El correo debe tener el formato usuario@dominio.",
+    telefono: v => SOLO_NUMEROS.test(v) ? "" : "El teléfono debe contener únicamente números.",
+    password: v => v.length >= 8 ? "" : "La contraseña debe tener al menos 8 caracteres."
+};
+
+/** Lee un campo del formulario; los textos se normalizan como en el backend. */
+function leerCampoUsuario(prefijo, campo) {
+    const valor = document.getElementById(`${prefijo}-${campo}`).value;
+    return campo === "password" ? valor : valor.trim().replace(/\s+/g, " ");
+}
+
+/** Muestra (o limpia, con mensaje vacío) el error en rojo junto al campo. */
+function marcarCampo(prefijo, campo, mensaje) {
+    const input = document.getElementById(`${prefijo}-${campo}`);
+    document.getElementById(`${prefijo}-${campo}-error`).innerText = mensaje;
+    input.classList.toggle("campo-invalido", Boolean(mensaje));
+}
+
+/**
+ * Valida los campos de un formulario de usuario y marca los inválidos.
+ * Con ``obligatorios`` (Agregar) un campo vacío es un error; sin él
+ * (Modificar) los vacíos se omiten porque no se modifican.
+ * Devuelve los datos válidos o null si hay algún error.
+ */
+function validarFormularioUsuario(prefijo, obligatorios) {
+    const datos = {};
+    let valido = true;
+    Object.keys(REGLAS_USUARIO).forEach(campo => {
+        const valor = leerCampoUsuario(prefijo, campo);
+        let mensaje = "";
+        if (!valor) {
+            if (obligatorios) mensaje = "Este campo es obligatorio.";
+        } else {
+            mensaje = REGLAS_USUARIO[campo](valor);
+            if (!mensaje) datos[campo] = valor;
+        }
+        marcarCampo(prefijo, campo, mensaje);
+        if (mensaje) valido = false;
+    });
+    return valido ? datos : null;
+}
+
+function limpiarErroresUsuario(prefijo) {
+    Object.keys(REGLAS_USUARIO).forEach(campo => marcarCampo(prefijo, campo, ""));
+}
 
 async function cargarUsuarios(q = "") {
     const res = await fetch(`${API_URL}/usuarios?q=${encodeURIComponent(q)}`, { headers: authHeaders() });
@@ -316,8 +372,10 @@ async function cargarUsuarios(q = "") {
     tbody.innerHTML = data.map(u => `
         <tr>
             <td>${u.id}</td>
+            <td>${u.cedula}</td>
             <td>${u.nombre}</td>
             <td>${u.correo}</td>
+            <td>${u.telefono}</td>
             <td>${u.rol}</td>
             <td>
                 <button type="button" onclick="prepararModificacionUsuario(${u.id})">Modificar</button>
@@ -332,23 +390,30 @@ function filtrarUsuarios(event) {
     cargarUsuarios(document.getElementById("usu-q").value);
 }
 
+/**
+ * HU Registrar Usuario: valida junto a cada campo (CA3), envía el POST y
+ * muestra la notificación de éxito (CA1) o el error del backend (CA2).
+ */
 async function crearUsuario(event) {
     event.preventDefault();
     showFeedback(null, null);
-    const payload = {
-        nombre: document.getElementById("usu-nombre").value,
-        correo: document.getElementById("usu-correo").value,
-        rol: document.getElementById("usu-rol").value,
-        password: document.getElementById("usu-password").value
-    };
+    const datos = validarFormularioUsuario("usu", true);
+    if (!datos) {
+        showFeedback(null, "Corrija los campos marcados en rojo.");
+        return;
+    }
+    datos.rol = document.getElementById("usu-rol").value;
+
     const res = await fetch(`${API_URL}/usuarios`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify(payload)
+        body: JSON.stringify(datos)
     });
     const data = await res.json();
     if (!res.ok) return showFeedback(null, data.detail || "Error al registrar usuario");
-    showFeedback(`Usuario '${data.nombre}' registrado con ID #${data.id}.`, null);
+    showFeedback(`El usuario fue registrado exitosamente (ID #${data.id}).`, null);
+    document.getElementById("form-agregar-usuario").reset();
+    limpiarErroresUsuario("usu");
     cargarUsuarios();
 }
 
@@ -359,39 +424,36 @@ async function crearUsuario(event) {
 function prepararModificacionUsuario(usuarioId) {
     const usuario = usuariosListados.get(usuarioId);
     if (!usuario) return;
+    limpiarErroresUsuario("mod-usu");
+    marcarCampo("mod-usu", "id", "");
     document.getElementById("mod-usu-id").value = usuario.id;
-    document.getElementById("mod-usu-nombre").value = usuario.nombre;
-    document.getElementById("mod-usu-correo").value = usuario.correo;
+    ["cedula", "nombres", "apellidos", "correo", "telefono"].forEach(campo => {
+        document.getElementById(`mod-usu-${campo}`).value = usuario[campo];
+    });
     document.getElementById("mod-usu-rol").value = usuario.rol;
     document.getElementById("mod-usu-password").value = "";
-    const inputNombre = document.getElementById("mod-usu-nombre");
-    inputNombre.scrollIntoView({ behavior: "smooth", block: "center" });
-    inputNombre.focus();
+    const inputNombres = document.getElementById("mod-usu-nombres");
+    inputNombres.scrollIntoView({ behavior: "smooth", block: "center" });
+    inputNombres.focus();
 }
 
 /**
- * Envía los cambios de un usuario (PUT). Solo se incluyen los campos con
- * valor, de modo que los vacíos se conservan en el servidor.
+ * HU Modificar Usuario: envía los cambios (PUT). Solo se incluyen los campos
+ * con valor, de modo que los vacíos se conservan en el servidor.
  */
 async function modificarUsuario(event) {
     event.preventDefault();
     showFeedback(null, null);
 
     const usuarioId = parseInt(document.getElementById("mod-usu-id").value, 10);
-    const payload = {};
-    const nombre = document.getElementById("mod-usu-nombre").value.trim();
-    const correo = document.getElementById("mod-usu-correo").value.trim();
-    const rol = document.getElementById("mod-usu-rol").value;
-    const password = document.getElementById("mod-usu-password").value;
-    if (nombre) payload.nombre = nombre;
-    if (correo) payload.correo = correo;
-    if (rol) payload.rol = rol;
-    if (password) payload.password = password;
-
-    if (!usuarioId) {
-        showFeedback(null, "Debe indicar el ID del usuario a modificar.");
+    marcarCampo("mod-usu", "id", usuarioId ? "" : "Indique el ID del usuario a modificar.");
+    const payload = validarFormularioUsuario("mod-usu", false);
+    if (!usuarioId || !payload) {
+        showFeedback(null, "Corrija los campos marcados en rojo.");
         return;
     }
+    const rol = document.getElementById("mod-usu-rol").value;
+    if (rol) payload.rol = rol;
     if (!Object.keys(payload).length) {
         showFeedback(null, "Debe indicar al menos un campo a modificar.");
         return;
@@ -414,8 +476,9 @@ async function modificarUsuario(event) {
             localStorage.setItem("biblionexo_user", JSON.stringify(currentUser));
             document.getElementById("user-badge").innerText = `${currentUser.nombre} (${currentUser.rol})`;
         }
-        showFeedback(`Usuario #${data.id} actualizado: ${data.nombre} (${data.correo}, ${data.rol}).`, null);
+        showFeedback(`El usuario fue modificado exitosamente: ${data.nombre} (ID #${data.id}).`, null);
         document.getElementById("form-modificar-usuario").reset();
+        limpiarErroresUsuario("mod-usu");
         await cargarUsuarios(document.getElementById("usu-q").value);
     } catch (err) {
         showFeedback(null, err.message);
@@ -423,13 +486,14 @@ async function modificarUsuario(event) {
 }
 
 /**
- * Solicita confirmación y elimina un usuario sin préstamos ni sanciones (DELETE).
+ * HU Eliminar Usuario: pide confirmación y elimina un usuario sin
+ * préstamos ni sanciones (DELETE).
  */
 async function eliminarUsuario(usuarioId) {
     showFeedback(null, null);
 
     const usuario = usuariosListados.get(usuarioId);
-    const etiqueta = usuario ? `${usuario.nombre} (ID #${usuarioId})` : `#${usuarioId}`;
+    const etiqueta = usuario ? `${usuario.nombre} (C.I. ${usuario.cedula})` : `#${usuarioId}`;
     const confirmado = window.confirm(
         `¿Seguro que desea eliminar al usuario ${etiqueta}? Esta acción no se puede deshacer.`
     );

@@ -22,24 +22,39 @@ class Usuario(Base):
 
     Attributes:
         id: identificador autoincremental.
-        nombre: nombre completo (máx. 120 caracteres).
+        cedula: cédula de identidad, única y solo con dígitos (máx. 10).
+        nombres: nombres de pila, solo letras (máx. 60 caracteres).
+        apellidos: apellidos, solo letras (máx. 60 caracteres).
         correo: correo único, guardado en minúsculas; se usa como login.
+        telefono: teléfono de contacto, solo dígitos (máx. 15).
         rol: ``"Bibliotecario"`` (acceso total a la API) o ``"Lector"``.
-        password_hash: contraseña con PBKDF2-SHA256 (ver app.security).
+        password_hash: contraseña con PBKDF2-SHA256 (ver app.seguridad_acceso).
         creado_en: fecha y hora UTC de registro.
         prestamos: préstamos realizados por el usuario.
         sanciones: sanciones aplicadas al usuario.
     """
     __tablename__ = "usuarios"
     id = Column(Integer, primary_key=True, index=True)
-    nombre = Column(String(120), nullable=False)
+    cedula = Column(String(10), unique=True, nullable=False, index=True)
+    nombres = Column(String(60), nullable=False)
+    apellidos = Column(String(60), nullable=False)
     correo = Column(String(120), unique=True, nullable=False, index=True)
+    telefono = Column(String(15), nullable=False)
     rol = Column(String(30), nullable=False)  # 'Bibliotecario' o 'Lector'
     password_hash = Column(String(255), nullable=False)
     creado_en = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     prestamos = relationship("Prestamo", back_populates="usuario")
     sanciones = relationship("Sancion", back_populates="usuario")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre completo para mostrar (``nombres`` + ``apellidos``).
+
+        Es de solo lectura y no es una columna: lo usan las respuestas de
+        autenticación, préstamos y sanciones para mostrar al usuario.
+        """
+        return f"{self.nombres} {self.apellidos}"
 
 class Libro(Base):
     """Título bibliográfico del catálogo, identificado por su ISBN.

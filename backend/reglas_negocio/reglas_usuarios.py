@@ -4,6 +4,13 @@ Implementa las reglas de las HU Agregar usuario y Consultar usuario (Sprint 1)
 y Modificar usuario y Eliminar usuario (Sprint 2). Las validaciones se
 ejecutan en orden y la primera que falla lanza ValueError; si el usuario
 indicado no existe se lanza LookupError.
+
+Reglas de negocio de la HU Registrar Usuario (compartidas con Modificar):
+    - Cédula y correo únicos.
+    - Todos los campos obligatorios.
+    - Cédula y teléfono: únicamente números.
+    - Nombres y apellidos: únicamente letras.
+    - Correo con formato usuario@dominio.
 """
 import re
 from typing import Optional
@@ -15,46 +22,116 @@ from app.seguridad_acceso import hash_password
 
 # Roles admitidos (comparación exacta, sensible a mayúsculas).
 ROLES_VALIDOS = {"Bibliotecario", "Lector"}
-
-# Reglas de la épica Gestión de Usuarios (HU Registrar Usuario)
-# Formato mínimo de correo: <texto>@<texto>.<texto>, sin espacios ni '@' extra.
-PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-LONGITUD_MAX_TEXTO = 120  # coincide con String(120) de nombre y correo en models.py
-LONGITUD_MIN_PASSWORD = 8
 ROL_BIBLIOTECARIO = "Bibliotecario"
 
-def _correo_en_uso(db: Session, correo: str, excluir_id: Optional[int] = None) -> bool:
-    """Indica si el correo ya pertenece a otro usuario.
+# Formatos (coinciden con las longitudes de columna de entidades_bd.py).
+PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PATRON_SOLO_LETRAS = re.compile(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+( [A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*$")
+PATRON_SOLO_NUMEROS = re.compile(r"^\d+$")
+LONGITUD_MAX_CEDULA = 10
+LONGITUD_MAX_NOMBRE = 60  # nombres y apellidos, cada uno
+LONGITUD_MAX_CORREO = 120
+LONGITUD_MAX_TELEFONO = 15
+LONGITUD_MIN_PASSWORD = 8
+
+MENSAJE_USUARIO_DUPLICADO = "El usuario ya está registrado."
+
+
+# ---------- Normalización y validación de cada campo ----------
+
+def _normalizar_espacios(valor: Optional[str]) -> str:
+    """Quita espacios externos y deja un solo espacio entre palabras."""
+    return " ".join((valor or "").split())
+
+
+def _validar_cedula(cedula: str) -> None:
+    if not PATRON_SOLO_NUMEROS.match(cedula):
+        raise ValueError("La cédula debe contener únicamente números.")
+    if len(cedula) > LONGITUD_MAX_CEDULA:
+        raise ValueError(f"La cédula no puede superar {LONGITUD_MAX_CEDULA} dígitos.")
+
+
+def _validar_solo_letras(valor: str, campo: str) -> None:
+    if not PATRON_SOLO_LETRAS.match(valor):
+        raise ValueError(f"Los {campo} deben contener únicamente letras.")
+    if len(valor) > LONGITUD_MAX_NOMBRE:
+        raise ValueError(f"Los {campo} no pueden superar {LONGITUD_MAX_NOMBRE} caracteres.")
+
+
+def _validar_correo(correo: str) -> None:
+    if len(correo) > LONGITUD_MAX_CORREO:
+        raise ValueError(f"El correo no puede superar {LONGITUD_MAX_CORREO} caracteres.")
+    if not PATRON_CORREO.match(correo):
+        raise ValueError("El correo no tiene un formato válido (ej. usuario@dominio.com).")
+
+
+def _validar_telefono(telefono: str) -> None:
+    if not PATRON_SOLO_NUMEROS.match(telefono):
+        raise ValueError("El teléfono debe contener únicamente números.")
+    if len(telefono) > LONGITUD_MAX_TELEFONO:
+        raise ValueError(f"El teléfono no puede superar {LONGITUD_MAX_TELEFONO} dígitos.")
+
+
+def _validar_password(password: str) -> None:
+    if len(password) < LONGITUD_MIN_PASSWORD:
+        raise ValueError(f"La contraseña debe tener al menos {LONGITUD_MIN_PASSWORD} caracteres.")
+
+
+def _validar_rol(rol: str) -> None:
+    if rol not in ROLES_VALIDOS:
+        raise ValueError("El rol debe ser 'Bibliotecario' o 'Lector'.")
+
+
+def _usuario_duplicado(
+    db: Session,
+    cedula: Optional[str] = None,
+    correo: Optional[str] = None,
+    excluir_id: Optional[int] = None,
+) -> bool:
+    """Indica si otro usuario ya tiene la cédula o el correo indicados.
 
     Args:
         db: sesión de base de datos.
-        correo: correo ya normalizado (sin espacios y en minúsculas).
+        cedula: cédula normalizada (None = no se compara).
+        correo: correo normalizado (None = no se compara).
         excluir_id: id del usuario que se está modificando, para no
             compararlo consigo mismo.
 
     Returns:
-        bool: True si otro usuario ya tiene ese correo.
+        bool: True si la cédula o el correo pertenecen a otro usuario.
     """
-    query = db.query(Usuario).filter(Usuario.correo == correo)
+    condiciones = []
+    if cedula is not None:
+        condiciones.append(Usuario.cedula == cedula)
+    if correo is not None:
+        condiciones.append(Usuario.correo == correo)
+    if not condiciones:
+        return False
+    query = db.query(Usuario).filter(or_(*condiciones))
     if excluir_id is not None:
         query = query.filter(Usuario.id != excluir_id)
     return query.first() is not None
 
+
+# ---------- HU Agregar usuario (Registrar Usuario) ----------
+
 def crear_usuario(db: Session, datos: UsuarioCreate) -> Usuario:
     """Registra un usuario nuevo con la contraseña cifrada.
 
-    Normaliza el nombre (sin espacios externos) y el correo (sin espacios y
-    en minúsculas) y valida, en este orden:
-        1. Nombre, correo y contraseña no vacíos.
-        2. Nombre y correo de hasta 120 caracteres.
-        3. Correo con formato válido.
-        4. Contraseña de al menos 8 caracteres.
-        5. Rol "Bibliotecario" o "Lector".
-        6. Correo no registrado previamente.
+    Normaliza los textos (sin espacios sobrantes; correo en minúsculas) y
+    valida, en este orden:
+        1. Todos los campos son obligatorios.
+        2. Cédula: únicamente números (hasta 10).
+        3. Nombres y apellidos: únicamente letras (hasta 60 cada uno).
+        4. Correo con formato válido (hasta 120).
+        5. Teléfono: únicamente números (hasta 15).
+        6. Contraseña de al menos 8 caracteres.
+        7. Rol "Bibliotecario" o "Lector".
+        8. Cédula y correo no registrados previamente.
 
     Args:
         db: sesión de base de datos.
-        datos: nombre, correo, rol y contraseña en texto plano.
+        datos: cédula, nombres, apellidos, correo, teléfono, rol y contraseña.
 
     Returns:
         Usuario: usuario persistido (la contraseña se guarda como hash).
@@ -62,27 +139,32 @@ def crear_usuario(db: Session, datos: UsuarioCreate) -> Usuario:
     Raises:
         ValueError: con un mensaje descriptivo si alguna regla falla.
     """
-    nombre = (datos.nombre or "").strip()
+    cedula = (datos.cedula or "").strip()
+    nombres = _normalizar_espacios(datos.nombres)
+    apellidos = _normalizar_espacios(datos.apellidos)
     correo = (datos.correo or "").strip().lower()
+    telefono = (datos.telefono or "").strip()
     rol = (datos.rol or "").strip()
     password = datos.password or ""
 
-    if not nombre or not correo or not password:
-        raise ValueError("Nombre, correo y contraseña son obligatorios.")
-    if len(nombre) > LONGITUD_MAX_TEXTO or len(correo) > LONGITUD_MAX_TEXTO:
-        raise ValueError(f"El nombre y el correo no pueden superar {LONGITUD_MAX_TEXTO} caracteres.")
-    if not PATRON_CORREO.match(correo):
-        raise ValueError("El correo no tiene un formato válido (ej. nombre@dominio.com).")
-    if len(password) < LONGITUD_MIN_PASSWORD:
-        raise ValueError(f"La contraseña debe tener al menos {LONGITUD_MIN_PASSWORD} caracteres.")
-    if rol not in ROLES_VALIDOS:
-        raise ValueError("El rol debe ser 'Bibliotecario' o 'Lector'.")
-    if _correo_en_uso(db, correo):
-        raise ValueError(f"Ya existe un usuario registrado con el correo '{correo}'.")
+    if not all([cedula, nombres, apellidos, correo, telefono, password]):
+        raise ValueError("Todos los campos son obligatorios.")
+    _validar_cedula(cedula)
+    _validar_solo_letras(nombres, "nombres")
+    _validar_solo_letras(apellidos, "apellidos")
+    _validar_correo(correo)
+    _validar_telefono(telefono)
+    _validar_password(password)
+    _validar_rol(rol)
+    if _usuario_duplicado(db, cedula=cedula, correo=correo):
+        raise ValueError(MENSAJE_USUARIO_DUPLICADO)
 
     nuevo = Usuario(
-        nombre=nombre,
+        cedula=cedula,
+        nombres=nombres,
+        apellidos=apellidos,
         correo=correo,
+        telefono=telefono,
         rol=rol,
         password_hash=hash_password(password),
     )
@@ -91,12 +173,16 @@ def crear_usuario(db: Session, datos: UsuarioCreate) -> Usuario:
     db.refresh(nuevo)
     return nuevo
 
+
+# ---------- HU Consultar usuario ----------
+
 def consultar_usuarios(db: Session, q: str = "", rol: str = "") -> list[Usuario]:
     """Busca usuarios por texto y/o rol.
 
     Args:
         db: sesión de base de datos.
-        q: texto parcial, sin distinguir mayúsculas, en nombre o correo.
+        q: texto parcial, sin distinguir mayúsculas, en cédula, nombres,
+            apellidos o correo.
         rol: rol exacto; vacío = todos los roles.
 
     Returns:
@@ -105,25 +191,35 @@ def consultar_usuarios(db: Session, q: str = "", rol: str = "") -> list[Usuario]
     query = db.query(Usuario)
     if q and q.strip():
         patron = f"%{q.strip()}%"
-        query = query.filter(or_(Usuario.nombre.ilike(patron), Usuario.correo.ilike(patron)))
+        query = query.filter(
+            or_(
+                Usuario.cedula.ilike(patron),
+                Usuario.nombres.ilike(patron),
+                Usuario.apellidos.ilike(patron),
+                Usuario.correo.ilike(patron),
+            )
+        )
     if rol and rol.strip():
         query = query.filter(Usuario.rol == rol.strip())
     return query.order_by(Usuario.id.asc()).all()
 
-def modificar_usuario(db: Session, datos: UsuarioUpdate, solicitante_id: int) -> Usuario:
-    """Modifica los datos de un usuario existente.
 
-    Solo se cambian los campos enviados (distintos de None). Aplica las mismas
-    normalizaciones que ``crear_usuario`` y valida, en este orden:
+# ---------- HU Modificar usuario (Sprint 2) ----------
+
+def modificar_usuario(db: Session, datos: UsuarioUpdate, solicitante_id: int) -> Usuario:
+    """Modifica los datos y el acceso (rol, contraseña) de un usuario existente.
+
+    Solo se cambian los campos enviados (distintos de None). Aplica las
+    mismas normalizaciones y reglas de formato que ``crear_usuario`` y
+    valida, en este orden:
         1. El usuario existe.
         2. Se envió al menos un campo a modificar.
-        3. Nombre no vacío y de hasta 120 caracteres.
-        4. Correo no vacío, de hasta 120 caracteres, con formato válido y no
-           registrado por otro usuario.
-        5. Contraseña nueva de al menos 8 caracteres.
-        6. Rol "Bibliotecario" o "Lector".
-        7. El bibliotecario autenticado no puede cambiar su propio rol.
-        8. No se puede quitar el rol al último Bibliotecario del sistema.
+        3. Ningún campo enviado está vacío.
+        4. Formato de cédula, nombres, apellidos, correo, teléfono,
+           contraseña y rol (mismas reglas que Registrar Usuario).
+        5. La cédula y el correo no pertenecen a otro usuario.
+        6. El bibliotecario autenticado no puede cambiar su propio rol.
+        7. No se puede quitar el rol al último Bibliotecario del sistema.
 
     Args:
         db: sesión de base de datos.
@@ -141,58 +237,71 @@ def modificar_usuario(db: Session, datos: UsuarioUpdate, solicitante_id: int) ->
     if usuario is None:
         raise LookupError(f"No existe un usuario registrado con ID {datos.usuario_id}.")
 
-    if all(v is None for v in (datos.nombre, datos.correo, datos.rol, datos.password)):
+    enviados = (datos.cedula, datos.nombres, datos.apellidos, datos.correo,
+                datos.telefono, datos.rol, datos.password)
+    if all(v is None for v in enviados):
         raise ValueError("Debe indicar al menos un campo a modificar.")
 
-    nombre = datos.nombre.strip() if datos.nombre is not None else None
+    cedula = datos.cedula.strip() if datos.cedula is not None else None
+    nombres = _normalizar_espacios(datos.nombres) if datos.nombres is not None else None
+    apellidos = _normalizar_espacios(datos.apellidos) if datos.apellidos is not None else None
     correo = datos.correo.strip().lower() if datos.correo is not None else None
+    telefono = datos.telefono.strip() if datos.telefono is not None else None
     rol = datos.rol.strip() if datos.rol is not None else None
+    password = datos.password
 
-    if nombre is not None:
-        if not nombre:
-            raise ValueError("El nombre no puede estar vacío.")
-        if len(nombre) > LONGITUD_MAX_TEXTO:
-            raise ValueError(f"El nombre no puede superar {LONGITUD_MAX_TEXTO} caracteres.")
+    if any(v == "" for v in (cedula, nombres, apellidos, correo, telefono, rol, password)):
+        raise ValueError("Los campos enviados no pueden estar vacíos.")
 
+    if cedula is not None:
+        _validar_cedula(cedula)
+    if nombres is not None:
+        _validar_solo_letras(nombres, "nombres")
+    if apellidos is not None:
+        _validar_solo_letras(apellidos, "apellidos")
     if correo is not None:
-        if not correo:
-            raise ValueError("El correo no puede estar vacío.")
-        if len(correo) > LONGITUD_MAX_TEXTO:
-            raise ValueError(f"El correo no puede superar {LONGITUD_MAX_TEXTO} caracteres.")
-        if not PATRON_CORREO.match(correo):
-            raise ValueError("El correo no tiene un formato válido (ej. nombre@dominio.com).")
-        if _correo_en_uso(db, correo, excluir_id=usuario.id):
-            raise ValueError(f"Ya existe otro usuario registrado con el correo '{correo}'.")
-
-    if datos.password is not None and len(datos.password) < LONGITUD_MIN_PASSWORD:
-        raise ValueError(f"La contraseña debe tener al menos {LONGITUD_MIN_PASSWORD} caracteres.")
-
+        _validar_correo(correo)
+    if telefono is not None:
+        _validar_telefono(telefono)
+    if password is not None:
+        _validar_password(password)
     if rol is not None:
-        if rol not in ROLES_VALIDOS:
-            raise ValueError("El rol debe ser 'Bibliotecario' o 'Lector'.")
-        pierde_rol_bibliotecario = usuario.rol == ROL_BIBLIOTECARIO and rol != ROL_BIBLIOTECARIO
-        if pierde_rol_bibliotecario and usuario.id == solicitante_id:
-            raise ValueError("No puede cambiar su propio rol mientras tiene la sesión iniciada.")
-        if pierde_rol_bibliotecario:
-            total_bibliotecarios = (
-                db.query(Usuario).filter(Usuario.rol == ROL_BIBLIOTECARIO).count()
-            )
-            if total_bibliotecarios <= 1:
-                raise ValueError("El sistema debe conservar al menos un usuario Bibliotecario.")
+        _validar_rol(rol)
 
-    if nombre is not None:
-        usuario.nombre = nombre
+    if _usuario_duplicado(db, cedula=cedula, correo=correo, excluir_id=usuario.id):
+        raise ValueError("La cédula o el correo ya están registrados por otro usuario.")
+
+    pierde_rol_bibliotecario = (
+        rol is not None and usuario.rol == ROL_BIBLIOTECARIO and rol != ROL_BIBLIOTECARIO
+    )
+    if pierde_rol_bibliotecario and usuario.id == solicitante_id:
+        raise ValueError("No puede cambiar su propio rol mientras tiene la sesión iniciada.")
+    if pierde_rol_bibliotecario:
+        total_bibliotecarios = db.query(Usuario).filter(Usuario.rol == ROL_BIBLIOTECARIO).count()
+        if total_bibliotecarios <= 1:
+            raise ValueError("El sistema debe conservar al menos un usuario Bibliotecario.")
+
+    if cedula is not None:
+        usuario.cedula = cedula
+    if nombres is not None:
+        usuario.nombres = nombres
+    if apellidos is not None:
+        usuario.apellidos = apellidos
     if correo is not None:
         usuario.correo = correo
+    if telefono is not None:
+        usuario.telefono = telefono
     if rol is not None:
         usuario.rol = rol
-    if datos.password is not None:
-        usuario.password_hash = hash_password(datos.password)
+    if password is not None:
+        usuario.password_hash = hash_password(password)
 
     db.commit()
     db.refresh(usuario)
     return usuario
 
+
+# ---------- HU Eliminar usuario (Sprint 2) ----------
 
 def eliminar_usuario(db: Session, usuario_id: int, solicitante_id: int) -> dict:
     """Elimina físicamente un usuario sin préstamos ni sanciones registrados.
@@ -212,8 +321,8 @@ def eliminar_usuario(db: Session, usuario_id: int, solicitante_id: int) -> dict:
         solicitante_id: id del bibliotecario autenticado que hace la operación.
 
     Returns:
-        dict: resumen con ``id``, ``nombre``, ``correo`` y ``rol`` del usuario
-        eliminado.
+        dict: resumen con ``id``, ``cedula``, ``nombre``, ``correo`` y ``rol``
+        del usuario eliminado.
 
     Raises:
         LookupError: si no existe un usuario con el id indicado.
@@ -243,12 +352,11 @@ def eliminar_usuario(db: Session, usuario_id: int, solicitante_id: int) -> dict:
         )
 
     if db.query(Sancion).filter(Sancion.usuario_id == usuario_id).first() is not None:
-        raise ValueError(
-            "No se puede eliminar el usuario porque tiene sanciones registradas."
-        )
+        raise ValueError("No se puede eliminar el usuario porque tiene sanciones registradas.")
 
     resumen = {
         "id": usuario.id,
+        "cedula": usuario.cedula,
         "nombre": usuario.nombre,
         "correo": usuario.correo,
         "rol": usuario.rol,

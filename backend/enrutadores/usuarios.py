@@ -38,7 +38,8 @@ def listar_usuarios(
     """Lista los usuarios, con filtros opcionales.
 
     Args:
-        q: texto a buscar (parcial, sin distinguir mayúsculas) en nombre o correo.
+        q: texto a buscar (parcial, sin distinguir mayúsculas) en cédula,
+            nombres, apellidos o correo.
         rol: rol exacto a filtrar ("Bibliotecario" o "Lector").
         db: sesión de base de datos.
         current_user: bibliotecario autenticado (control de acceso).
@@ -57,7 +58,8 @@ def registrar_usuario(
     """Registra un usuario nuevo.
 
     Args:
-        payload: nombre, correo, rol y contraseña inicial.
+        payload: cédula, nombres, apellidos, correo, teléfono, rol y
+            contraseña inicial.
         db: sesión de base de datos.
         current_user: bibliotecario autenticado (control de acceso).
 
@@ -66,14 +68,19 @@ def registrar_usuario(
 
     Raises:
         HTTPException 400: si se incumple alguna regla de negocio (campos
-            vacíos, correo inválido o duplicado, contraseña corta, rol inválido).
+            vacíos, cédula/teléfono no numéricos, nombres/apellidos con
+            caracteres que no son letras, correo inválido, contraseña corta,
+            rol inválido o usuario ya registrado).
     """
     try:
         return crear_usuario(
             db,
             UsuarioCreate(
-                nombre=payload.nombre,
+                cedula=payload.cedula,
+                nombres=payload.nombres,
+                apellidos=payload.apellidos,
                 correo=payload.correo,
+                telefono=payload.telefono,
                 rol=payload.rol,
                 password=payload.password,
             ),
@@ -88,7 +95,7 @@ def modificar_usuario_endpoint(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_bibliotecario),
 ):
-    """Modifica nombre, correo, rol y/o contraseña de un usuario.
+    """Modifica los datos personales, el rol y/o la contraseña de un usuario.
 
     Args:
         usuario_id: id del usuario a modificar.
@@ -102,13 +109,17 @@ def modificar_usuario_endpoint(
     Raises:
         HTTPException 404: si el usuario no existe.
         HTTPException 400: si se incumple alguna regla de negocio (sin
-            cambios, campos vacíos, correo inválido o duplicado, contraseña
-            corta, rol inválido o cambio de rol no permitido).
+            cambios, campos vacíos o con formato inválido, cédula o correo
+            de otro usuario, contraseña corta, rol inválido o cambio de rol
+            no permitido).
     """
     datos = UsuarioUpdate(
         usuario_id=usuario_id,
-        nombre=payload.nombre,
+        cedula=payload.cedula,
+        nombres=payload.nombres,
+        apellidos=payload.apellidos,
         correo=payload.correo,
+        telefono=payload.telefono,
         rol=payload.rol,
         password=payload.password,
     )
@@ -149,6 +160,9 @@ def eliminar_usuario_endpoint(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
     return {
-        "mensaje": f"Usuario '{eliminado['nombre']}' (ID #{eliminado['id']}) eliminado correctamente.",
+        "mensaje": (
+            "El usuario fue eliminado exitosamente: "
+            f"{eliminado['nombre']} (C.I. {eliminado['cedula']})."
+        ),
         "usuario": eliminado,
     }
