@@ -1,17 +1,30 @@
 """Enrutador de la épica Gestión de Usuarios.
 
 Endpoints (prefijo ``/api/v1/usuarios``, solo rol Bibliotecario):
-    GET  ""  -- HU Consultar usuario: lista y filtra usuarios.
-    POST ""  -- HU Agregar usuario: registra un usuario nuevo.
+    GET    ""              -- HU Consultar usuario: lista y filtra usuarios.
+    POST   ""              -- HU Agregar usuario: registra un usuario nuevo.
+    PUT    "/{usuario_id}" -- HU Modificar usuario (Sprint 2).
+    DELETE "/{usuario_id}" -- HU Eliminar usuario (Sprint 2).
 """
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.conexion_bd import get_db
 from app.entidades_bd import Usuario
-from app.contratos_datos import UsuarioCreate, UsuarioCreateRequest, UsuarioResponse
+from app.contratos_datos import (
+    UsuarioCreate,
+    UsuarioCreateRequest,
+    UsuarioResponse,
+    UsuarioUpdate,
+    UsuarioUpdateRequest,
+)
 from app.seguridad_acceso import require_bibliotecario
-from reglas_negocio.reglas_usuarios import crear_usuario, consultar_usuarios
+from reglas_negocio.reglas_usuarios import (
+    consultar_usuarios,
+    crear_usuario,
+    eliminar_usuario,
+    modificar_usuario,
+)
 
 router = APIRouter(prefix="/api/v1/usuarios", tags=["Usuarios"])
 
@@ -67,3 +80,75 @@ def registrar_usuario(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+@router.put("/{usuario_id}", response_model=UsuarioResponse)
+def modificar_usuario_endpoint(
+    usuario_id: int,
+    payload: UsuarioUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Modifica nombre, correo, rol y/o contraseña de un usuario.
+
+    Args:
+        usuario_id: id del usuario a modificar.
+        payload: campos a cambiar; los omitidos se conservan.
+        db: sesión de base de datos.
+        current_user: bibliotecario autenticado (control de acceso).
+
+    Returns:
+        UsuarioResponse: usuario actualizado, sin datos de contraseña.
+
+    Raises:
+        HTTPException 404: si el usuario no existe.
+        HTTPException 400: si se incumple alguna regla de negocio (sin
+            cambios, campos vacíos, correo inválido o duplicado, contraseña
+            corta, rol inválido o cambio de rol no permitido).
+    """
+    datos = UsuarioUpdate(
+        usuario_id=usuario_id,
+        nombre=payload.nombre,
+        correo=payload.correo,
+        rol=payload.rol,
+        password=payload.password,
+    )
+    try:
+        return modificar_usuario(db, datos, solicitante_id=current_user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+@router.delete("/{usuario_id}")
+def eliminar_usuario_endpoint(
+    usuario_id: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Elimina un usuario sin préstamos ni sanciones registrados.
+
+    Args:
+        usuario_id: id del usuario a eliminar.
+        db: sesión de base de datos.
+        current_user: bibliotecario autenticado (control de acceso).
+
+    Returns:
+        dict: ``mensaje`` de confirmación y ``usuario`` con el resumen del
+        registro eliminado.
+
+    Raises:
+        HTTPException 404: si el usuario no existe.
+        HTTPException 409: si es la propia cuenta del bibliotecario o el
+            usuario tiene préstamos o sanciones registrados.
+    """
+    try:
+        eliminado = eliminar_usuario(db, usuario_id, solicitante_id=current_user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    return {
+        "mensaje": f"Usuario '{eliminado['nombre']}' (ID #{eliminado['id']}) eliminado correctamente.",
+        "usuario": eliminado,
+    }

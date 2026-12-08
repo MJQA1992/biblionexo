@@ -144,7 +144,7 @@
         </div>
     </section>
 
-    <!-- 4. USUARIOS (HU: Agregar usuario, Consultar usuario) -->
+    <!-- 4. USUARIOS (HU: Agregar usuario, Consultar usuario, Modificar usuario, Eliminar usuario) -->
     <section id="sec-usuarios" class="tab-section">
         <div class="card">
             <h2>Agregar Usuario</h2>
@@ -163,6 +163,26 @@
             </form>
         </div>
 
+        <!-- Formulario: Modificar usuario (Sprint 2). Los campos vacíos no se modifican. -->
+        <div class="card">
+            <h2>Modificar Usuario</h2>
+            <form id="form-modificar-usuario" onsubmit="modificarUsuario(event)" class="form-grid">
+                <div><label for="mod-usu-id">ID Usuario</label><br><input type="number" id="mod-usu-id" min="1" required placeholder="Ej: 2"></div>
+                <div><label for="mod-usu-nombre">Nombre completo</label><br><input type="text" id="mod-usu-nombre" maxlength="120"></div>
+                <div><label for="mod-usu-correo">Correo</label><br><input type="email" id="mod-usu-correo" maxlength="120"></div>
+                <div>
+                    <label for="mod-usu-rol">Rol</label><br>
+                    <select id="mod-usu-rol">
+                        <option value="">Sin cambios</option>
+                        <option value="Lector">Lector</option>
+                        <option value="Bibliotecario">Bibliotecario</option>
+                    </select>
+                </div>
+                <div><label for="mod-usu-password">Nueva contraseña (opcional)</label><br><input type="password" id="mod-usu-password" minlength="8" placeholder="Dejar vacío para no cambiarla"></div>
+                <div><button type="submit">Guardar Cambios</button></div>
+            </form>
+        </div>
+
         <div class="card">
             <h2>Consultar Usuarios</h2>
             <form onsubmit="filtrarUsuarios(event)" class="form-grid" style="margin-bottom:1rem;">
@@ -176,6 +196,7 @@
                         <th>Nombre</th>
                         <th>Correo</th>
                         <th>Rol</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody id="tabla-usuarios"></tbody>

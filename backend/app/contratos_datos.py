@@ -24,6 +24,20 @@ class UsuarioCreate:
     password: str
 
 @dataclass
+class UsuarioUpdate:
+    """DTO desacoplado para modificar un usuario (entrada de reglas_usuarios.modificar_usuario).
+
+    Los campos en ``None`` se dejan sin cambios; ``password`` solo se envía
+    cuando el bibliotecario asigna una contraseña nueva.
+    """
+
+    usuario_id: int
+    nombre: Optional[str] = None
+    correo: Optional[str] = None
+    rol: Optional[str] = None
+    password: Optional[str] = None
+
+@dataclass
 class LibroCreate:
     """Datos para registrar un libro y generar sus ejemplares (libros_service.agregar_libro)."""
     isbn: str
@@ -68,6 +82,14 @@ class UsuarioCreateRequest(BaseModel):
     correo: str
     rol: str = "Lector"
     password: str
+
+class UsuarioUpdateRequest(BaseModel):
+    """Cuerpo de ``PUT /api/v1/usuarios/{usuario_id}``; los campos omitidos no se modifican."""
+
+    nombre: Optional[str] = None
+    correo: Optional[str] = None
+    rol: Optional[str] = None
+    password: Optional[str] = None
 
 class UsuarioResponse(BaseModel):
     """Representación pública de un usuario (nunca incluye la contraseña ni su hash)."""

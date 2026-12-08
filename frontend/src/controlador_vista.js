@@ -302,10 +302,16 @@ async function crearLibro(event) {
 }
 
 // 4. Usuarios
+// Últimos usuarios listados, por id; permite precargar el formulario de
+// modificación sin incrustar nombres o correos en atributos onclick.
+const usuariosListados = new Map();
+
 async function cargarUsuarios(q = "") {
     const res = await fetch(`${API_URL}/usuarios?q=${encodeURIComponent(q)}`, { headers: authHeaders() });
     const data = await res.json();
     if (!res.ok) return showFeedback(null, data.detail || "Error al cargar usuarios");
+    usuariosListados.clear();
+    data.forEach(u => usuariosListados.set(u.id, u));
     const tbody = document.getElementById("tabla-usuarios");
     tbody.innerHTML = data.map(u => `
         <tr>
@@ -313,6 +319,10 @@ async function cargarUsuarios(q = "") {
             <td>${u.nombre}</td>
             <td>${u.correo}</td>
             <td>${u.rol}</td>
+            <td>
+                <button type="button" onclick="prepararModificacionUsuario(${u.id})">Modificar</button>
+                ${u.id !== currentUser.id ? `<button type="button" onclick="eliminarUsuario(${u.id})">Eliminar</button>` : ""}
+            </td>
         </tr>
     `).join("");
 }
@@ -340,6 +350,104 @@ async function crearUsuario(event) {
     if (!res.ok) return showFeedback(null, data.detail || "Error al registrar usuario");
     showFeedback(`Usuario '${data.nombre}' registrado con ID #${data.id}.`, null);
     cargarUsuarios();
+}
+
+/**
+ * Precarga el formulario de modificación con los datos actuales del usuario
+ * seleccionado desde la tabla.
+ */
+function prepararModificacionUsuario(usuarioId) {
+    const usuario = usuariosListados.get(usuarioId);
+    if (!usuario) return;
+    document.getElementById("mod-usu-id").value = usuario.id;
+    document.getElementById("mod-usu-nombre").value = usuario.nombre;
+    document.getElementById("mod-usu-correo").value = usuario.correo;
+    document.getElementById("mod-usu-rol").value = usuario.rol;
+    document.getElementById("mod-usu-password").value = "";
+    const inputNombre = document.getElementById("mod-usu-nombre");
+    inputNombre.scrollIntoView({ behavior: "smooth", block: "center" });
+    inputNombre.focus();
+}
+
+/**
+ * Envía los cambios de un usuario (PUT). Solo se incluyen los campos con
+ * valor, de modo que los vacíos se conservan en el servidor.
+ */
+async function modificarUsuario(event) {
+    event.preventDefault();
+    showFeedback(null, null);
+
+    const usuarioId = parseInt(document.getElementById("mod-usu-id").value, 10);
+    const payload = {};
+    const nombre = document.getElementById("mod-usu-nombre").value.trim();
+    const correo = document.getElementById("mod-usu-correo").value.trim();
+    const rol = document.getElementById("mod-usu-rol").value;
+    const password = document.getElementById("mod-usu-password").value;
+    if (nombre) payload.nombre = nombre;
+    if (correo) payload.correo = correo;
+    if (rol) payload.rol = rol;
+    if (password) payload.password = password;
+
+    if (!usuarioId) {
+        showFeedback(null, "Debe indicar el ID del usuario a modificar.");
+        return;
+    }
+    if (!Object.keys(payload).length) {
+        showFeedback(null, "Debe indicar al menos un campo a modificar.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/usuarios/${usuarioId}`, {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo modificar el usuario.");
+
+        if (data.id === currentUser.id) {
+            // Mantiene la cabecera y la sesión guardada al día si el
+            // bibliotecario edita sus propios datos.
+            currentUser.nombre = data.nombre;
+            currentUser.correo = data.correo;
+            localStorage.setItem("biblionexo_user", JSON.stringify(currentUser));
+            document.getElementById("user-badge").innerText = `${currentUser.nombre} (${currentUser.rol})`;
+        }
+        showFeedback(`Usuario #${data.id} actualizado: ${data.nombre} (${data.correo}, ${data.rol}).`, null);
+        document.getElementById("form-modificar-usuario").reset();
+        await cargarUsuarios(document.getElementById("usu-q").value);
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
+}
+
+/**
+ * Solicita confirmación y elimina un usuario sin préstamos ni sanciones (DELETE).
+ */
+async function eliminarUsuario(usuarioId) {
+    showFeedback(null, null);
+
+    const usuario = usuariosListados.get(usuarioId);
+    const etiqueta = usuario ? `${usuario.nombre} (ID #${usuarioId})` : `#${usuarioId}`;
+    const confirmado = window.confirm(
+        `¿Seguro que desea eliminar al usuario ${etiqueta}? Esta acción no se puede deshacer.`
+    );
+    if (!confirmado) return;
+
+    try {
+        const res = await fetch(`${API_URL}/usuarios/${usuarioId}`, {
+            method: "DELETE",
+            headers: authHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo eliminar el usuario.");
+
+        showFeedback(data.mensaje || `Usuario #${usuarioId} eliminado correctamente.`, null);
+        await cargarUsuarios(document.getElementById("usu-q").value);
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
 }
 
 // 5. Vencimientos
