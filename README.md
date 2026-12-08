@@ -13,6 +13,17 @@ Reestructura el **MVP del Sprint 1 completo** (las 11 historias del Release 1 + 
 3. **Usuarios:** Consultar usuario (`GET /api/v1/usuarios`), Agregar usuario (`POST /api/v1/usuarios`).
 4. **Sanciones:** Consultar vencimiento (`GET /api/v1/vencimientos`), Consultar sanciones (`GET /api/v1/sanciones`), Agregar sanción (`POST /api/v1/sanciones`).
 
+## Historias Implementadas (Release 2)
+1. **Préstamos:** Modificar préstamos (`PUT /api/v1/prestamos/{id}`), Eliminar préstamos (`DELETE /api/v1/prestamos/{id}`).
+2. **Usuarios:** Modificar usuario (`PUT /api/v1/usuarios/{id}`), Eliminar usuario (`DELETE /api/v1/usuarios/{id}`).
+
+En el Sprint 2 el usuario incorpora **cédula, nombres, apellidos y teléfono**, como pide la HU Registrar Usuario. Si ya tenías una base local de una versión anterior, bórrala y vuelve a poblarla (no hay migraciones):
+```bash
+cd backend
+rm -f biblionexo.db
+.venv/bin/python -m app.poblador_datos
+```
+
 ## Ejecución Local
 ### 1. Levantar el Backend (Puerto 8000)
 ```bash

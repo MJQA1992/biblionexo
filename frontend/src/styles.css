@@ -120,3 +120,17 @@ button:hover {
 .tab-section.active {
     display: block;
 }
+
+/* Validación por campo (HU Registrar / Modificar Usuario, CA3):
+   mensaje en rojo junto al campo y borde rojo en el campo inválido. */
+.campo-error {
+    display: block;
+    min-height: 1rem;
+    margin-top: 0.2rem;
+    color: #b91c1c;
+    font-size: 0.8rem;
+}
+input.campo-invalido {
+    border-color: #dc2626;
+    background-color: #fef2f2;
+}
