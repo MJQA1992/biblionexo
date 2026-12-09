@@ -54,6 +54,23 @@ class LibroCreate:
     ubicacion: str = "Sala General"
 
 @dataclass
+class LibroUpdate:
+    """DTO desacoplado para modificar un libro (entrada de reglas_libros.modificar_libro).
+
+    Los campos en ``None`` se dejan sin cambios. ``cantidad_ejemplares`` es
+    el total deseado de copias físicas y ``ubicacion`` se aplica a todos los
+    ejemplares del libro.
+    """
+
+    libro_id: int
+    isbn: Optional[str] = None
+    titulo: Optional[str] = None
+    autor: Optional[str] = None
+    categoria: Optional[str] = None
+    cantidad_ejemplares: Optional[int] = None
+    ubicacion: Optional[str] = None
+
+@dataclass
 class PrestamoCreate:
     """Datos para registrar un préstamo; ``fecha_prestamo`` None equivale a hoy."""
     usuario_id: int
@@ -135,6 +152,16 @@ class LibroCreateRequest(BaseModel):
     categoria: str
     cantidad_ejemplares: int = 1
     ubicacion: str = "Sala General"
+
+class LibroUpdateRequest(BaseModel):
+    """Cuerpo de ``PUT /api/v1/libros/{libro_id}``; los campos omitidos no se modifican."""
+
+    isbn: Optional[str] = None
+    titulo: Optional[str] = None
+    autor: Optional[str] = None
+    categoria: Optional[str] = None
+    cantidad_ejemplares: Optional[int] = None
+    ubicacion: Optional[str] = None
 
 class LibroResponse(BaseModel):
     """Representación de un libro con la lista de sus ejemplares."""

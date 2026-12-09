@@ -107,7 +107,9 @@
         </div>
     </section>
 
-    <!-- 3. LIBROS E INVENTARIO (HU: Agregar libros, Consultar libros) -->
+    <!-- 3. LIBROS E INVENTARIO (HU: Agregar libros, Consultar libros, Modificar libros, Eliminar libros)
+         Cada fila del catálogo tiene los botones Editar (abre #modal-editar-libro)
+         y Eliminar (pide confirmación antes del DELETE). -->
     <section id="sec-libros" class="tab-section">
         <div class="card">
             <h2>Agregar Libro e Inventario de Ejemplares</h2>
@@ -137,11 +139,38 @@
                         <th>Autor</th>
                         <th>Categoría</th>
                         <th>Ejemplares</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody id="tabla-libros"></tbody>
             </table>
         </div>
+
+        <!-- Modal: Modificar libro (Release 2). Se abre precargado desde el botón
+             Editar de la tabla; los campos sin cambios no se envían al backend. -->
+        <dialog id="modal-editar-libro" class="modal" aria-labelledby="modal-editar-libro-titulo">
+            <form id="form-modificar-libro" onsubmit="modificarLibro(event)">
+                <div class="modal-cabecera">
+                    <h2 id="modal-editar-libro-titulo">Modificar Libro <small id="mod-lib-etiqueta"></small></h2>
+                    <button type="button" class="modal-cerrar" onclick="cerrarModalEditarLibro()" aria-label="Cerrar">&times;</button>
+                </div>
+                <div id="mod-lib-error" class="alert-err" style="display:none;"></div>
+                <input type="hidden" id="mod-lib-id">
+                <div class="form-grid">
+                    <div><label for="mod-lib-isbn">ISBN</label><br><input type="text" id="mod-lib-isbn" maxlength="40" required></div>
+                    <div><label for="mod-lib-titulo">Título</label><br><input type="text" id="mod-lib-titulo" maxlength="200" required></div>
+                    <div><label for="mod-lib-autor">Autor</label><br><input type="text" id="mod-lib-autor" maxlength="150" required></div>
+                    <div><label for="mod-lib-categoria">Categoría</label><br><input type="text" id="mod-lib-categoria" maxlength="100" required></div>
+                    <div><label for="mod-lib-cantidad">Ejemplares</label><br><input type="number" id="mod-lib-cantidad" min="1" max="50" required></div>
+                    <div><label for="mod-lib-ubicacion">Ubicación (todos los ejemplares)</label><br><input type="text" id="mod-lib-ubicacion" maxlength="80" required></div>
+                </div>
+                <p class="modal-ayuda">La cantidad no puede ser menor que los ejemplares prestados. Al reducirla solo se dan de baja ejemplares libres y sin historial de préstamos.</p>
+                <div class="modal-acciones">
+                    <button type="button" class="btn-secundario" onclick="cerrarModalEditarLibro()">Cancelar</button>
+                    <button type="submit" id="mod-lib-guardar">Guardar cambios</button>
+                </div>
+            </form>
+        </dialog>
     </section>
 
     <!-- 4. USUARIOS (HU: Agregar usuario, Consultar usuario, Modificar usuario, Eliminar usuario)
