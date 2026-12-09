@@ -257,26 +257,66 @@ async function eliminarPrestamo(prestamoId) {
     }
 }
 // 3. Libros
+// Últimos libros listados, por id; permite precargar el modal de edición y
+// la confirmación de borrado sin incrustar datos en atributos onclick.
+const librosListados = new Map();
+
+// Campos del modal "Modificar Libro": clave del API -> id del input.
+const CAMPOS_MODAL_LIBRO = {
+    isbn: "mod-lib-isbn",
+    titulo: "mod-lib-titulo",
+    autor: "mod-lib-autor",
+    categoria: "mod-lib-categoria",
+    cantidad_ejemplares: "mod-lib-cantidad",
+    ubicacion: "mod-lib-ubicacion"
+};
+
+// Valores con los que se precargó el modal; solo se envían los que cambian.
+let libroEnEdicion = null;
+
+/** Escapa texto para insertarlo de forma segura mediante innerHTML. */
+function escaparHtml(valor) {
+    const entidades = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    return String(valor ?? "").replace(/[&<>"']/g, c => entidades[c]);
+}
+
+/** Texto actual del buscador del catálogo, para recargar sin perder el filtro. */
+function filtroLibrosActual() {
+    return document.getElementById("lib-q").value;
+}
+
 async function cargarLibros(q = "") {
     const res = await fetch(`${API_URL}/libros?q=${encodeURIComponent(q)}`, { headers: authHeaders() });
     const data = await res.json();
     if (!res.ok) return showFeedback(null, data.detail || "Error al cargar libros");
+    librosListados.clear();
+    data.forEach(l => librosListados.set(l.id, l));
     const tbody = document.getElementById("tabla-libros");
+    if (!data.length) {
+        tbody.innerHTML = `<tr><td colspan="7">No se encontraron libros en el catálogo.</td></tr>`;
+        return;
+    }
     tbody.innerHTML = data.map(l => `
         <tr>
             <td>${l.id}</td>
-            <td>${l.isbn}</td>
-            <td>${l.titulo}</td>
-            <td>${l.autor}</td>
-            <td>${l.categoria}</td>
+            <td>${escaparHtml(l.isbn)}</td>
+            <td>${escaparHtml(l.titulo)}</td>
+            <td>${escaparHtml(l.autor)}</td>
+            <td>${escaparHtml(l.categoria)}</td>
             <td>${(l.ejemplares || []).length}</td>
+            <td>
+                <div class="acciones-tabla">
+                    <button type="button" class="btn-secundario" onclick="abrirModalEditarLibro(${l.id})">Editar</button>
+                    <button type="button" class="btn-peligro" onclick="eliminarLibro(${l.id})">Eliminar</button>
+                </div>
+            </td>
         </tr>
     `).join("");
 }
 
 function filtrarLibros(event) {
     event.preventDefault();
-    cargarLibros(document.getElementById("lib-q").value);
+    cargarLibros(filtroLibrosActual());
 }
 
 async function crearLibro(event) {
@@ -299,6 +339,144 @@ async function crearLibro(event) {
     if (!res.ok) return showFeedback(null, data.detail || "Error al guardar libro");
     showFeedback(`Libro '${data.titulo}' registrado con ${(data.ejemplares || []).length} ejemplares.`, null);
     cargarLibros();
+}
+
+/** Muestra (o limpia, con null) el error dentro del modal de edición. */
+function mostrarErrorModalLibro(mensaje) {
+    const el = document.getElementById("mod-lib-error");
+    el.style.display = mensaje ? "block" : "none";
+    el.innerText = mensaje || "";
+}
+
+/**
+ * HU Modificar libros: abre el modal precargado con los datos actuales del
+ * libro seleccionado en la tabla del catálogo.
+ */
+function abrirModalEditarLibro(libroId) {
+    const libro = librosListados.get(libroId);
+    if (!libro) return;
+    showFeedback(null, null);
+    mostrarErrorModalLibro(null);
+
+    const ejemplares = libro.ejemplares || [];
+    libroEnEdicion = {
+        id: libro.id,
+        isbn: libro.isbn,
+        titulo: libro.titulo,
+        autor: libro.autor,
+        categoria: libro.categoria,
+        cantidad_ejemplares: ejemplares.length,
+        // La ubicación se aplica a todos los ejemplares; se precarga la del primero.
+        ubicacion: ejemplares.length ? ejemplares[0].ubicacion : "Sala General"
+    };
+    document.getElementById("mod-lib-id").value = libro.id;
+    Object.entries(CAMPOS_MODAL_LIBRO).forEach(([campo, inputId]) => {
+        document.getElementById(inputId).value = libroEnEdicion[campo];
+    });
+    document.getElementById("mod-lib-etiqueta").innerText = `(ID #${libro.id})`;
+
+    document.getElementById("modal-editar-libro").showModal();
+    document.getElementById("mod-lib-titulo").focus();
+}
+
+function cerrarModalEditarLibro() {
+    document.getElementById("modal-editar-libro").close();
+}
+
+/**
+ * HU Modificar libros: valida el formulario del modal y envía por PUT solo
+ * los campos que cambiaron. En éxito cierra el modal y recarga la tabla; en
+ * error muestra el mensaje del backend dentro del propio modal.
+ */
+async function modificarLibro(event) {
+    event.preventDefault();
+    mostrarErrorModalLibro(null);
+    if (!libroEnEdicion) return;
+
+    const payload = {};
+    for (const [campo, inputId] of Object.entries(CAMPOS_MODAL_LIBRO)) {
+        const crudo = document.getElementById(inputId).value;
+        let valor;
+        if (campo === "cantidad_ejemplares") {
+            valor = Number(crudo);
+            if (!Number.isInteger(valor) || valor < 1 || valor > 50) {
+                return mostrarErrorModalLibro("La cantidad de ejemplares debe estar entre 1 y 50.");
+            }
+        } else {
+            valor = crudo.trim();
+            if (!valor) return mostrarErrorModalLibro("Todos los campos son obligatorios.");
+        }
+        if (valor !== libroEnEdicion[campo]) payload[campo] = valor;
+    }
+    if (!Object.keys(payload).length) {
+        return mostrarErrorModalLibro("No hay cambios para guardar.");
+    }
+
+    const botonGuardar = document.getElementById("mod-lib-guardar");
+    botonGuardar.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/libros/${libroEnEdicion.id}`, {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo modificar el libro.");
+
+        cerrarModalEditarLibro();
+        showFeedback(
+            `El libro '${data.titulo}' fue modificado exitosamente (${(data.ejemplares || []).length} ejemplares).`,
+            null
+        );
+        await cargarLibros(filtroLibrosActual());
+    } catch (err) {
+        mostrarErrorModalLibro(err.message);
+    } finally {
+        botonGuardar.disabled = false;
+    }
+}
+
+// Limpieza al cerrar el modal por cualquier vía (botón, Esc o clic fuera).
+const modalEditarLibro = document.getElementById("modal-editar-libro");
+modalEditarLibro.addEventListener("close", () => {
+    libroEnEdicion = null;
+    document.getElementById("form-modificar-libro").reset();
+    mostrarErrorModalLibro(null);
+});
+modalEditarLibro.addEventListener("click", event => {
+    if (event.target === modalEditarLibro) cerrarModalEditarLibro();
+});
+
+/**
+ * HU Eliminar libros: pide confirmación y elimina un libro sin préstamos
+ * registrados (DELETE). Los errores 404/409 se muestran tal como los
+ * describe el backend.
+ */
+async function eliminarLibro(libroId) {
+    showFeedback(null, null);
+
+    const libro = librosListados.get(libroId);
+    const etiqueta = libro
+        ? `'${libro.titulo}' (ISBN ${libro.isbn}) y sus ${(libro.ejemplares || []).length} ejemplar(es)`
+        : `#${libroId}`;
+    const confirmado = window.confirm(
+        `¿Seguro que desea eliminar el libro ${etiqueta}? Esta acción no se puede deshacer.`
+    );
+    if (!confirmado) return;
+
+    try {
+        const res = await fetch(`${API_URL}/libros/${libroId}`, {
+            method: "DELETE",
+            headers: authHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo eliminar el libro.");
+
+        showFeedback(data.mensaje || `Libro #${libroId} eliminado correctamente.`, null);
+        await cargarLibros(filtroLibrosActual());
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
 }
 
 // 4. Usuarios
