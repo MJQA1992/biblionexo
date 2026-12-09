@@ -1,18 +1,19 @@
 """Enrutador de la épica Sanciones y Vencimientos.
 
-Endpoints (prefijo ``/api/v1``, solo rol Bibliotecario):
-    GET  /vencimientos  -- HU Consultar vencimiento.
-    GET  /sanciones     -- HU Consultar sanciones.
-    POST /sanciones     -- HU Agregar sanción.
+Endpoints (prefijo ``/api/v1``):
+    GET  /vencimientos   -- HU Consultar vencimiento (solo Bibliotecario).
+    GET  /sanciones      -- HU Consultar sanciones (solo Bibliotecario).
+    GET  /sanciones/mias -- Sanciones del usuario autenticado (cualquier rol).
+    POST /sanciones      -- HU Agregar sanción (solo Bibliotecario).
 """
 from datetime import date
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.conexion_bd import get_db
-from app.entidades_bd import Usuario
-from app.contratos_datos import SancionCreate, SancionCreateRequest
-from app.seguridad_acceso import require_bibliotecario
+from app.entidades_bd import Sancion, Usuario
+from app.contratos_datos import SancionCreate, SancionCreateRequest, SancionResponse
+from app.seguridad_acceso import get_current_user, require_bibliotecario
 from reglas_negocio.reglas_sanciones import (
     consultar_vencimientos,
     agregar_sancion,
@@ -20,6 +21,40 @@ from reglas_negocio.reglas_sanciones import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["Sanciones y Vencimientos"])
+
+def _serializar_sancion(sancion: Sancion, hoy: date) -> dict:
+    """Convierte una sanción ORM en el dict que valida ``SancionResponse``.
+
+    Args:
+        sancion: sanción con ``usuario`` y ``prestamo`` cargados.
+        hoy: fecha de corte para calcular ``dias_restantes``.
+
+    Returns:
+        dict: datos planos de la sanción, incluidos el lector y el préstamo.
+    """
+    prestamo = sancion.prestamo
+    ejemplar = prestamo.ejemplar if prestamo else None
+    libro = ejemplar.libro if ejemplar else None
+    return {
+        "id": sancion.id,
+        "usuario_id": sancion.usuario_id,
+        "usuario_nombre": sancion.usuario.nombre if sancion.usuario else "",
+        "usuario_cedula": sancion.usuario.cedula if sancion.usuario else "",
+        "usuario_correo": sancion.usuario.correo if sancion.usuario else "",
+        "prestamo_id": sancion.prestamo_id,
+        "libro_titulo": libro.titulo if libro else None,
+        "codigo_inventario": ejemplar.codigo_inventario if ejemplar else None,
+        "motivo": sancion.motivo,
+        "fecha_inicio": sancion.fecha_inicio,
+        "fecha_fin": sancion.fecha_fin,
+        "estado": sancion.estado,
+        # Una sanción cumplida ya no tiene tiempo restante.
+        "dias_restantes": (
+            max(0, (sancion.fecha_fin - hoy).days)
+            if sancion.estado == "Activa"
+            else 0
+        ),
+    }
 
 @router.get("/vencimientos")
 def listar_vencimientos(
@@ -56,14 +91,14 @@ def listar_vencimientos(
         ],
     }
 
-@router.get("/sanciones")
+@router.get("/sanciones", response_model=List[SancionResponse])
 def listar_sanciones(
     estado: str = "",
     usuario_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_bibliotecario),
 ):
-    """Lista las sanciones, de la más reciente a la más antigua.
+    """Lista todas las sanciones, con filtros opcionales (solo Bibliotecario).
 
     Args:
         estado: estado exacto a filtrar ("Activa" o "Cumplida"); vacío = todos.
@@ -72,23 +107,52 @@ def listar_sanciones(
         current_user: bibliotecario autenticado (control de acceso).
 
     Returns:
-        list[dict]: sanciones con nombre del usuario, préstamo asociado,
-        motivo, fechas y estado.
+        list[SancionResponse]: sanciones con datos del lector y del préstamo
+        asociado. Las activas van primero, con la fecha de fin más próxima al
+        inicio.
+
+    Raises:
+        HTTPException 400: si el estado no es "Activa" ni "Cumplida".
     """
-    sanciones = consultar_sanciones(db, estado=estado, usuario_id=usuario_id)
-    return [
-        {
-            "id": s.id,
-            "usuario_id": s.usuario_id,
-            "usuario_nombre": s.usuario.nombre if s.usuario else "",
-            "prestamo_id": s.prestamo_id,
-            "motivo": s.motivo,
-            "fecha_inicio": s.fecha_inicio,
-            "fecha_fin": s.fecha_fin,
-            "estado": s.estado,
-        }
-        for s in sanciones
-    ]
+    try:
+        sanciones = consultar_sanciones(db, estado=estado, usuario_id=usuario_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    hoy = date.today()
+    return [_serializar_sancion(s, hoy) for s in sanciones]
+
+@router.get("/sanciones/mias", response_model=List[SancionResponse])
+def listar_mis_sanciones(
+    estado: str = "",
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    """Lista únicamente las sanciones del usuario autenticado.
+
+    Permite que un Lector consulte sus propias sanciones sin acceder a la
+    lista administrativa completa, que sigue restringida a Bibliotecario.
+
+    Args:
+        estado: estado exacto a filtrar ("Activa" o "Cumplida"); vacío = todos.
+        db: sesión de base de datos.
+        current_user: usuario autenticado (cualquier rol).
+
+    Returns:
+        list[SancionResponse]: sanciones del propio usuario.
+
+    Raises:
+        HTTPException 400: si el estado no es "Activa" ni "Cumplida".
+    """
+    try:
+        sanciones = consultar_sanciones(db, estado=estado, usuario_id=current_user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    hoy = date.today()
+    return [_serializar_sancion(s, hoy) for s in sanciones]
 
 @router.post("/sanciones", status_code=status.HTTP_201_CREATED)
 def crear_sancion_endpoint(
@@ -110,7 +174,8 @@ def crear_sancion_endpoint(
     Raises:
         HTTPException 400: si el motivo está vacío, el usuario o préstamo no
             existen, el préstamo es de otro usuario, ya hay una sanción activa
-            igual para ese préstamo o la fecha de fin es anterior a hoy.
+            y vigente igual para ese préstamo o la fecha de fin es anterior a
+            hoy.
     """
     try:
         s = agregar_sancion(

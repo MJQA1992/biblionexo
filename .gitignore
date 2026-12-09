@@ -3,3 +3,15 @@
 __pycache__/
 *.pyc
 *.db
+
+# Test files (local-only, not part of the deliverable)
+tests/
+test_*.py
+*_test.py
+conftest.py
+.pytest_cache/
+*.test.js
+*.spec.js
+
+# Documentación y evidencias locales (no se versionan)
+docs/

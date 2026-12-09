@@ -170,6 +170,7 @@ button:disabled {
     border: 1px solid #d0d7de;
     border-radius: 10px;
     box-shadow: 0 20px 45px rgba(15, 41, 66, 0.25);
+    background: #ffffff;
     color: #1f2328;
 }
 .modal[open] {
@@ -223,4 +224,42 @@ button:disabled {
 @keyframes modal-aparecer {
     from { opacity: 0; transform: translateY(-8px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* HU Consultar sanciones: filas activas resaltadas (CA1) y badges de estado. */
+.fila-sancion-activa {
+    background-color: #fef3c7;
+}
+.fila-sancion-activa td {
+    font-weight: 600;
+}
+.badge-estado {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+.badge-activa {
+    background: #fee2e2;
+    color: #991b1b;
+}
+.badge-cumplida {
+    background: #dcfce7;
+    color: #166534;
+}
+
+/* Detalle de una sanción en el modal (CA2). */
+.detalle-grid {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.45rem 1rem;
+    margin: 0;
+}
+.detalle-grid dt {
+    font-weight: 600;
+    color: #475569;
+}
+.detalle-grid dd {
+    margin: 0;
 }

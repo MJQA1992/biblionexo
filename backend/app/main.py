@@ -7,21 +7,44 @@ los enrutadores de cada épica. Se ejecuta con::
 
 La documentación interactiva (Swagger UI) queda disponible en ``/docs``.
 """
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from app.config import SESSION_SECRET
-from app.conexion_bd import Base, engine
+from app.conexion_bd import Base, SessionLocal, engine
 from enrutadores import autenticacion, usuarios, libros, prestamos, sanciones
+from reglas_negocio.reglas_sanciones import sincronizar_estados
 
 # Crea las tablas que aún no existan a partir de los modelos ORM.
 # No altera tablas existentes (no es un sistema de migraciones).
 Base.metadata.create_all(bind=engine)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Tareas de arranque y apagado de la aplicación.
+
+    Al arrancar, recorre las sanciones existentes y marca como "Cumplida"
+    toda sanción "Activa" cuya fecha de fin ya pasó, de modo que el estado
+    almacenado coincida con la regla de negocio de la HU Consultar sanciones.
+    """
+    db = SessionLocal()
+    try:
+        actualizadas = sincronizar_estados(db)
+        if actualizadas:
+            print(
+                "Sanciones vencidas marcadas como 'Cumplida' al arrancar: "
+                f"{actualizadas}"
+            )
+    finally:
+        db.close()
+    yield
+
 app = FastAPI(
     title="BiblioNexo API REST — Sprint 1 (MVP)",
     description="Backend modular con las 11 historias de usuario del Release 1 y autenticación por rol.",
     version="2.0.0",
+    lifespan=lifespan,
 )
 # CORS abierto: permite que el frontend desacoplado (servido en otro puerto u
 # origen, p. ej. :8080) consuma la API desde el navegador.

@@ -196,3 +196,25 @@ class SancionCreateRequest(BaseModel):
     prestamo_id: Optional[int] = None
     motivo: str
     fecha_fin: date
+
+class SancionResponse(BaseModel):
+    """Representación de una sanción en las consultas de la API.
+
+    Incluye los datos del lector y del préstamo asociado (si existe) para que
+    el frontend pueda pintar la tabla y el detalle completo sin peticiones
+    adicionales.
+    """
+
+    id: int
+    usuario_id: int
+    usuario_nombre: str
+    usuario_cedula: str
+    usuario_correo: str
+    prestamo_id: Optional[int] = None
+    libro_titulo: Optional[str] = None
+    codigo_inventario: Optional[str] = None
+    motivo: str
+    fecha_inicio: date
+    fecha_fin: date
+    estado: str
+    dias_restantes: int
