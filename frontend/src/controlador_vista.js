@@ -716,23 +716,151 @@ async function cargarVencimientos() {
 }
 
 // 6. Sanciones
+let sancionesListadas = new Map();
+
+function esBibliotecario() {
+    return Boolean(currentUser && currentUser.rol === "Bibliotecario");
+}
+
+/** Muestra el modo Bibliotecario o el modo Lector según el rol de la sesión. */
+function configurarModoSanciones() {
+    const modoBiblio = document.getElementById("sanciones-modo-bibliotecario");
+    const modoLector = document.getElementById("sanciones-modo-lector");
+    if (!modoBiblio || !modoLector) return;
+    modoBiblio.style.display = esBibliotecario() ? "" : "none";
+    modoLector.style.display = esBibliotecario() ? "none" : "";
+}
+
+/** Rellena el filtro de lector con los usuarios de rol Lector. */
+async function cargarLectoresFiltro() {
+    const select = document.getElementById("sanc-filtro-usuario");
+    if (!select) return;
+    try {
+        const res = await fetch(`${API_URL}/usuarios?rol=Lector`, { headers: authHeaders() });
+        const data = await res.json();
+        if (!res.ok) return;
+        const actual = select.value;
+        select.innerHTML = `<option value="">Todos los lectores</option>` +
+            data.map(u => `<option value="${u.id}">${escaparHtml(u.nombre)} (C.I. ${escaparHtml(u.cedula)})</option>`).join("");
+        select.value = actual;
+    } catch (_) {
+        // Si falla la carga de lectores, el filtro por estado sigue disponible.
+    }
+}
+
+function filtrosSanciones() {
+    return {
+        usuario: document.getElementById("sanc-filtro-usuario")?.value || "",
+        estado: document.getElementById("sanc-filtro-estado")?.value || ""
+    };
+}
+
+/** Carga la lista completa (Bibliotecario) o solo las propias (Lector). */
 async function cargarSanciones() {
-    const res = await fetch(`${API_URL}/sanciones`, { headers: authHeaders() });
+    configurarModoSanciones();
+    if (!esBibliotecario()) {
+        return cargarMisSanciones();
+    }
+
+    await cargarLectoresFiltro();
+    const { usuario, estado } = filtrosSanciones();
+    const params = new URLSearchParams();
+    if (usuario) params.set("usuario_id", usuario);
+    if (estado) params.set("estado", estado);
+    const url = `${API_URL}/sanciones${params.toString() ? `?${params.toString()}` : ""}`;
+    const res = await fetch(url, { headers: authHeaders() });
     const data = await res.json();
     if (!res.ok) return showFeedback(null, data.detail || "Error al cargar sanciones");
-    const tbody = document.getElementById("tabla-sanciones");
-    tbody.innerHTML = data.map(s => `
-        <tr>
+    renderizarSanciones(data, "tabla-sanciones", true);
+}
+
+async function cargarMisSanciones() {
+    const res = await fetch(`${API_URL}/sanciones/mias`, { headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) return showFeedback(null, data.detail || "Error al cargar sus sanciones");
+    renderizarSanciones(data, "tabla-mis-sanciones", false);
+}
+
+/**
+ * Pinta una tabla de sanciones. Las activas se resaltan (CA1) y, si no hay
+ * resultados, se muestra el mensaje exacto de CA3 en lugar de una tabla vacía.
+ */
+function renderizarSanciones(sanciones, tbodyId, mostrarLector) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    sancionesListadas = new Map(sanciones.map(s => [s.id, s]));
+    const columnas = mostrarLector ? 8 : 7;
+    if (!sanciones.length) {
+        tbody.innerHTML = `<tr><td colspan="${columnas}">No se encontraron sanciones</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = sanciones.map(s => {
+        const activa = s.estado === "Activa";
+        const badge = activa
+            ? `<span class="badge-estado badge-activa">Activa</span>`
+            : `<span class="badge-estado badge-cumplida">Cumplida</span>`;
+        const dias = activa ? `${s.dias_restantes} día(s)` : "—";
+        const lector = mostrarLector
+            ? `<td>#${s.usuario_id} — ${escaparHtml(s.usuario_nombre)}<br><small>C.I. ${escaparHtml(s.usuario_cedula)}</small></td>`
+            : "";
+        return `<tr${activa ? ' class="fila-sancion-activa"' : ""}>
             <td>#${s.id}</td>
-            <td>#${s.usuario_id} (${s.usuario_nombre})</td>
-            <td>${s.prestamo_id || "—"}</td>
-            <td>${s.motivo}</td>
+            ${lector}
+            <td>${escaparHtml(s.motivo)}</td>
             <td>${s.fecha_inicio}</td>
             <td>${s.fecha_fin}</td>
-            <td>${s.estado}</td>
-        </tr>
-    `).join("");
+            <td>${badge}</td>
+            <td>${dias}</td>
+            <td><button type="button" class="btn-secundario" onclick="mostrarDetalleSancion(${s.id})">Ver detalle</button></td>
+        </tr>`;
+    }).join("");
 }
+
+function filtrarSanciones(event) {
+    event.preventDefault();
+    cargarSanciones();
+}
+
+function limpiarFiltrosSanciones() {
+    document.getElementById("sanc-filtro-usuario").value = "";
+    document.getElementById("sanc-filtro-estado").value = "";
+    cargarSanciones();
+}
+
+/** Abre el modal con el detalle completo de una sanción (CA2). */
+function mostrarDetalleSancion(id) {
+    const s = sancionesListadas.get(id);
+    if (!s) return;
+    const badge = s.estado === "Activa"
+        ? `<span class="badge-estado badge-activa">Activa</span>`
+        : `<span class="badge-estado badge-cumplida">Cumplida</span>`;
+    const prestamo = s.prestamo_id
+        ? `#${s.prestamo_id}${s.libro_titulo ? ` — ${escaparHtml(s.libro_titulo)}` : ""}${s.codigo_inventario ? ` (${escaparHtml(s.codigo_inventario)})` : ""}`
+        : "Sin préstamo asociado";
+    document.getElementById("modal-sancion-cuerpo").innerHTML = `
+        <dt>Sanción</dt><dd>#${s.id}</dd>
+        <dt>Lector</dt><dd>${escaparHtml(s.usuario_nombre)} (C.I. ${escaparHtml(s.usuario_cedula)})</dd>
+        <dt>Correo</dt><dd>${escaparHtml(s.usuario_correo)}</dd>
+        <dt>Motivo</dt><dd>${escaparHtml(s.motivo)}</dd>
+        <dt>Fecha de inicio</dt><dd>${s.fecha_inicio}</dd>
+        <dt>Fecha de fin</dt><dd>${s.fecha_fin}</dd>
+        <dt>Estado</dt><dd>${badge}</dd>
+        <dt>Días restantes</dt><dd>${s.estado === "Activa" ? `${s.dias_restantes} día(s)` : "—"}</dd>
+        <dt>Préstamo asociado</dt><dd>${prestamo}</dd>
+    `;
+    document.getElementById("modal-sancion").showModal();
+}
+
+function cerrarDetalleSancion() {
+    const modal = document.getElementById("modal-sancion");
+    if (modal.open) modal.close();
+}
+
+// Cerrar el detalle al hacer clic fuera del diálogo (en el backdrop).
+const modalDetalleSancion = document.getElementById("modal-sancion");
+modalDetalleSancion.addEventListener("click", event => {
+    if (event.target === modalDetalleSancion) cerrarDetalleSancion();
+});
 
 async function crearSancion(event) {
     event.preventDefault();
@@ -752,5 +880,7 @@ async function crearSancion(event) {
     const data = await res.json();
     if (!res.ok) return showFeedback(null, data.detail || "Error al registrar sanción");
     showFeedback(data.mensaje, null);
-    cargarSanciones();
+    document.getElementById("sanc-motivo").value = "";
+    document.getElementById("sanc-fin").value = "";
+    await cargarSanciones();
 }

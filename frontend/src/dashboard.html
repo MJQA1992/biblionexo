@@ -264,39 +264,98 @@
         </div>
     </section>
 
-    <!-- 6. SANCIONES (HU: Agregar sanción, Consultar sanciones) -->
+    <!-- 6. SANCIONES (HU: Consultar sanciones, Agregar sanción) -->
     <section id="sec-sanciones" class="tab-section">
-        <div class="card">
-            <h2>Agregar Sanción Administrativa</h2>
-            <form onsubmit="crearSancion(event)" class="form-grid">
-                <div><label>ID Usuario</label><br><input type="number" id="sanc-usuario" required></div>
-                <div><label>ID Préstamo (opcional)</label><br><input type="number" id="sanc-prestamo"></div>
-                <div><label>Motivo</label><br><input type="text" id="sanc-motivo" required></div>
-                <div><label>Suspendido hasta</label><br><input type="date" id="sanc-fin" required></div>
-                <div><button type="submit">Aplicar Sanción</button></div>
-            </form>
+        <!-- Modo Bibliotecario: consulta completa con filtros y alta -->
+        <div id="sanciones-modo-bibliotecario">
+            <div class="card">
+                <h2>Agregar Sanción Administrativa</h2>
+                <form onsubmit="crearSancion(event)" class="form-grid">
+                    <div><label>ID Usuario</label><br><input type="number" id="sanc-usuario" required></div>
+                    <div><label>ID Préstamo (opcional)</label><br><input type="number" id="sanc-prestamo"></div>
+                    <div><label>Motivo</label><br><input type="text" id="sanc-motivo" required></div>
+                    <div><label>Suspendido hasta</label><br><input type="date" id="sanc-fin" required></div>
+                    <div><button type="submit">Aplicar Sanción</button></div>
+                </form>
+            </div>
+
+            <div class="card">
+                <h2>Consultar Sanciones</h2>
+                <form onsubmit="filtrarSanciones(event)" class="form-grid" style="margin-bottom:1rem;">
+                    <div>
+                        <label for="sanc-filtro-usuario">Lector</label><br>
+                        <select id="sanc-filtro-usuario">
+                            <option value="">Todos los lectores</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="sanc-filtro-estado">Estado</label><br>
+                        <select id="sanc-filtro-estado">
+                            <option value="">Todos</option>
+                            <option value="Activa">Activa</option>
+                            <option value="Cumplida">Cumplida</option>
+                        </select>
+                    </div>
+                    <div><button type="submit">Filtrar</button></div>
+                    <div><button type="button" class="btn-secundario" onclick="limpiarFiltrosSanciones()">Limpiar filtros</button></div>
+                </form>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Lector</th>
+                            <th>Motivo</th>
+                            <th>Inicio</th>
+                            <th>Fin</th>
+                            <th>Estado</th>
+                            <th>Días restantes</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-sanciones"></tbody>
+                </table>
+            </div>
         </div>
 
-        <div class="card">
-            <h2>Consultar Sanciones</h2>
-            <button onclick="cargarSanciones()" style="margin-bottom:0.75rem;">Actualizar Sanciones</button>
-            <table>
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Usuario</th>
-                        <th>Préstamo Asociado</th>
-                        <th>Motivo</th>
-                        <th>Inicio</th>
-                        <th>Fin</th>
-                        <th>Estado</th>
-                    </tr>
-                </thead>
-                <tbody id="tabla-sanciones"></tbody>
-            </table>
+        <!-- Modo Lector: aviso rojo de acceso restringido y solo sus sanciones -->
+        <div id="sanciones-modo-lector" style="display:none;">
+            <div id="sanciones-aviso-rol" class="alert-err">
+                Acceso restringido: solo el rol Bibliotecario puede consultar la lista
+                completa de sanciones. A continuación se muestran únicamente sus propias
+                sanciones.
+            </div>
+            <div class="card">
+                <h2>Mis Sanciones</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Motivo</th>
+                            <th>Inicio</th>
+                            <th>Fin</th>
+                            <th>Estado</th>
+                            <th>Días restantes</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-mis-sanciones"></tbody>
+                </table>
+            </div>
         </div>
     </section>
 </main>
+
+<!-- Modal de detalle de una sanción (CA2) -->
+<dialog id="modal-sancion" class="modal" aria-labelledby="modal-sancion-titulo">
+    <div class="modal-cabecera">
+        <h2 id="modal-sancion-titulo">Detalle de la Sanción</h2>
+        <button type="button" class="modal-cerrar" onclick="cerrarDetalleSancion()" aria-label="Cerrar">&times;</button>
+    </div>
+    <dl id="modal-sancion-cuerpo" class="detalle-grid"></dl>
+    <div class="modal-acciones">
+        <button type="button" class="btn-secundario" onclick="cerrarDetalleSancion()">Cerrar</button>
+    </div>
+</dialog>
 <script src="controlador_vista.js"></script>
 <!-- Lógica del panel (se carga al final, cuando el DOM ya existe) -->
 </body>

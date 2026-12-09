@@ -1,17 +1,50 @@
 """Servicio de dominio de vencimientos y sanciones administrativas.
 
+Reglas de la HU Consultar sanciones:
+    - Una sanción está "Activa" mientras su ``fecha_fin`` no haya pasado; en
+      cuanto la fecha de fin queda en el pasado, pasa a "Cumplida".
+    - El filtro de estado solo acepta los valores "Activa" y "Cumplida".
+    - La lista se ordena por ``fecha_inicio`` ascendente: primero la sanción
+      más antigua (la de creación más temprana).
+
 Reglas de la HU Agregar sanción:
     - El motivo es obligatorio y el usuario debe existir.
     - Si se asocia un préstamo, debe existir y pertenecer al mismo usuario,
-      y no puede haber otra sanción activa con el mismo motivo para ese préstamo.
+      y no puede haber otra sanción activa y vigente con el mismo motivo para
+      ese préstamo.
     - La fecha de fin no puede ser anterior a hoy.
     - Toda sanción nueva se crea con fecha de inicio hoy y estado "Activa".
 """
 from datetime import date
 from typing import Optional
-from sqlalchemy.orm import Session
-from app.entidades_bd import Prestamo, Sancion, Usuario
+from sqlalchemy.orm import Session, joinedload
+from app.entidades_bd import Ejemplar, Prestamo, Sancion, Usuario
 from app.contratos_datos import SancionCreate
+
+def sincronizar_estados(db: Session, fecha_hoy: Optional[date] = None) -> int:
+    """Marca como "Cumplida" toda sanción "Activa" cuya fecha de fin ya pasó.
+
+    Se ejecuta al arrancar el servidor (ver ``app.main``) y antes de cada
+    consulta de sanciones, para que el estado almacenado coincida siempre con
+    la regla de negocio. La operación es idempotente y solo escribe cuando hay
+    filas que actualizar.
+
+    Args:
+        db: sesión de base de datos.
+        fecha_hoy: fecha de referencia; por defecto, hoy.
+
+    Returns:
+        int: cantidad de sanciones actualizadas.
+    """
+    hoy = fecha_hoy or date.today()
+    actualizadas = (
+        db.query(Sancion)
+        .filter(Sancion.estado == "Activa", Sancion.fecha_fin < hoy)
+        .update({Sancion.estado: "Cumplida"}, synchronize_session=False)
+    )
+    if actualizadas:
+        db.commit()
+    return actualizadas
 
 def consultar_vencimientos(db: Session, fecha_referencia: Optional[date] = None) -> list[dict]:
     """Obtiene los préstamos activos con la fecha límite vencida.
@@ -64,7 +97,8 @@ def agregar_sancion(db: Session, datos: SancionCreate, fecha_hoy: Optional[date]
     Raises:
         ValueError: si el motivo está vacío, el usuario o el préstamo no
             existen, el préstamo pertenece a otro usuario, ya existe una
-            sanción activa duplicada o la fecha de fin es anterior a hoy.
+            sanción activa y vigente duplicada o la fecha de fin es anterior
+            a hoy.
     """
     hoy = fecha_hoy or date.today()
     motivo = (datos.motivo or "").strip()
@@ -82,12 +116,15 @@ def agregar_sancion(db: Session, datos: SancionCreate, fecha_hoy: Optional[date]
             raise ValueError("El préstamo asociado no existe.")
         if prestamo.usuario_id != usuario.id:
             raise ValueError("El préstamo indicado no pertenece al usuario seleccionado.")
+        # Solo una sanción activa Y vigente bloquea un nuevo registro igual.
+        # Las sanciones cuya fecha_fin ya pasó no cuentan como duplicadas.
         duplicada = (
             db.query(Sancion)
             .filter(
                 Sancion.prestamo_id == datos.prestamo_id,
                 Sancion.motivo == motivo,
                 Sancion.estado == "Activa",
+                Sancion.fecha_fin >= hoy,
             )
             .first()
         )
@@ -110,20 +147,53 @@ def agregar_sancion(db: Session, datos: SancionCreate, fecha_hoy: Optional[date]
     db.refresh(sancion)
     return sancion
 
-def consultar_sanciones(db: Session, estado: str = "", usuario_id: Optional[int] = None) -> list[Sancion]:
+def consultar_sanciones(
+    db: Session,
+    estado: str = "",
+    usuario_id: Optional[int] = None,
+    fecha_hoy: Optional[date] = None,
+) -> list[Sancion]:
     """Lista las sanciones con filtros opcionales.
+
+    Antes de consultar sincroniza los estados: toda sanción "Activa" cuya
+    ``fecha_fin`` ya pasó se guarda como "Cumplida".
 
     Args:
         db: sesión de base de datos.
         estado: estado exacto ("Activa" o "Cumplida"); vacío = sin filtro.
         usuario_id: id del usuario; None = todos los usuarios.
+        fecha_hoy: fecha de referencia; por defecto, hoy.
 
     Returns:
-        list[Sancion]: sanciones ordenadas por id descendente.
+        list[Sancion]: sanciones con el usuario y el préstamo (y su ejemplar
+        y libro) ya cargados, ordenadas por ``fecha_inicio`` ascendente (la
+        más antigua primero); el ``id`` desempata de forma estable.
+
+    Raises:
+        ValueError: si ``estado`` no es "Activa" ni "Cumplida" (y no está
+            vacío).
     """
-    query = db.query(Sancion)
-    if estado and estado.strip():
-        query = query.filter(Sancion.estado == estado.strip())
+    estado = (estado or "").strip()
+    if estado and estado not in ("Activa", "Cumplida"):
+        raise ValueError("El estado debe ser 'Activa' o 'Cumplida'.")
+
+    hoy = fecha_hoy or date.today()
+    sincronizar_estados(db, hoy)
+
+    query = (
+        db.query(Sancion)
+        .options(
+            joinedload(Sancion.usuario),
+            joinedload(Sancion.prestamo)
+            .joinedload(Prestamo.ejemplar)
+            .joinedload(Ejemplar.libro),
+        )
+    )
+    if estado:
+        query = query.filter(Sancion.estado == estado)
     if usuario_id is not None:
         query = query.filter(Sancion.usuario_id == usuario_id)
-    return query.order_by(Sancion.id.desc()).all()
+
+    # Orden pedido por la HU: por fecha de inicio, de la más antigua a la más
+    # reciente. El id desempata cuando dos sanciones comparten la misma fecha.
+    return query.order_by(Sancion.fecha_inicio.asc(), Sancion.id.asc()).all()
