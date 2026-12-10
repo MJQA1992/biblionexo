@@ -811,7 +811,13 @@ function renderizarSanciones(sanciones, tbodyId, mostrarLector) {
             <td>${s.fecha_fin}</td>
             <td>${badge}</td>
             <td>${dias}</td>
-            <td><button type="button" class="btn-secundario" onclick="mostrarDetalleSancion(${s.id})">Ver detalle</button></td>
+            <td>
+                <div class="acciones-tabla">
+                    <button type="button" class="btn-secundario" onclick="mostrarDetalleSancion(${s.id})">Ver detalle</button>
+                    ${mostrarLector ? `<button type="button" class="btn-secundario" onclick="abrirModalEditarSancion(${s.id})">Modificar</button>
+                    <button type="button" class="btn-peligro" onclick="eliminarSancion(${s.id})">Eliminar</button>` : ""}
+                </div>
+            </td>
         </tr>`;
     }).join("");
 }
@@ -861,6 +867,112 @@ const modalDetalleSancion = document.getElementById("modal-sancion");
 modalDetalleSancion.addEventListener("click", event => {
     if (event.target === modalDetalleSancion) cerrarDetalleSancion();
 });
+
+// ---------- HU Modificar sanciones / Eliminar sanciones (Sprint 2) ----------
+let sancionEnEdicion = null;
+
+function mostrarErrorModalSancion(mensaje) {
+    const el = document.getElementById("mod-sanc-error");
+    el.style.display = mensaje ? "block" : "none";
+    el.innerText = mensaje || "";
+}
+
+/** Abre el modal precargado con el motivo y la fecha de fin actuales. */
+function abrirModalEditarSancion(id) {
+    const s = sancionesListadas.get(id);
+    if (!s) return;
+    showFeedback(null, null);
+    mostrarErrorModalSancion(null);
+    sancionEnEdicion = { id: s.id, motivo: s.motivo, fecha_fin: s.fecha_fin, fecha_inicio: s.fecha_inicio };
+    document.getElementById("mod-sanc-etiqueta").innerText = `(ID #${s.id})`;
+    document.getElementById("mod-sanc-lector").innerText =
+        `Lector: ${s.usuario_nombre} (C.I. ${s.usuario_cedula}) · Inicio: ${s.fecha_inicio} · Estado actual: ${s.estado}`;
+    document.getElementById("mod-sanc-motivo").value = s.motivo;
+    const fin = document.getElementById("mod-sanc-fin");
+    fin.value = s.fecha_fin;
+    fin.min = s.fecha_inicio;
+    document.getElementById("modal-editar-sancion").showModal();
+    document.getElementById("mod-sanc-motivo").focus();
+}
+
+function cerrarModalEditarSancion() {
+    document.getElementById("modal-editar-sancion").close();
+}
+
+/**
+ * HU Modificar sanciones: envía por PUT solo los campos que cambiaron. En
+ * éxito cierra el modal y recarga la tabla; en error muestra el mensaje del
+ * backend dentro del propio modal.
+ */
+async function modificarSancion(event) {
+    event.preventDefault();
+    mostrarErrorModalSancion(null);
+    if (!sancionEnEdicion) return;
+
+    const motivo = document.getElementById("mod-sanc-motivo").value.trim();
+    const fechaFin = document.getElementById("mod-sanc-fin").value;
+    if (!motivo) return mostrarErrorModalSancion("El motivo de la sanción es obligatorio.");
+    if (!fechaFin) return mostrarErrorModalSancion("Indique la fecha de fin.");
+    if (fechaFin < sancionEnEdicion.fecha_inicio) {
+        return mostrarErrorModalSancion("La fecha de fin no puede ser anterior a la fecha de inicio de la sanción.");
+    }
+
+    const payload = {};
+    if (motivo !== sancionEnEdicion.motivo) payload.motivo = motivo;
+    if (fechaFin !== sancionEnEdicion.fecha_fin) payload.fecha_fin = fechaFin;
+    if (!Object.keys(payload).length) return mostrarErrorModalSancion("No hay cambios para guardar.");
+
+    const boton = document.getElementById("mod-sanc-guardar");
+    boton.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/sanciones/${sancionEnEdicion.id}`, {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo modificar la sanción.");
+
+        cerrarModalEditarSancion();
+        showFeedback(`La sanción #${data.id} fue modificada exitosamente (estado: ${data.estado}).`, null);
+        await cargarSanciones();
+    } catch (err) {
+        mostrarErrorModalSancion(err.message);
+    } finally {
+        boton.disabled = false;
+    }
+}
+
+const modalEditarSancion = document.getElementById("modal-editar-sancion");
+modalEditarSancion.addEventListener("close", () => {
+    sancionEnEdicion = null;
+    document.getElementById("form-modificar-sancion").reset();
+    mostrarErrorModalSancion(null);
+});
+modalEditarSancion.addEventListener("click", event => {
+    if (event.target === modalEditarSancion) cerrarModalEditarSancion();
+});
+
+/** HU Eliminar sanciones: pide confirmación y elimina la sanción (DELETE). */
+async function eliminarSancion(id) {
+    showFeedback(null, null);
+    const s = sancionesListadas.get(id);
+    const etiqueta = s ? `#${s.id} de ${s.usuario_nombre} (${s.motivo}, ${s.estado})` : `#${id}`;
+    if (!window.confirm(`¿Seguro que desea eliminar la sanción ${etiqueta}? Esta acción no se puede deshacer.`)) return;
+
+    try {
+        const res = await fetch(`${API_URL}/sanciones/${id}`, {
+            method: "DELETE",
+            headers: authHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "No se pudo eliminar la sanción.");
+        showFeedback(data.mensaje || `Sanción #${id} eliminada correctamente.`, null);
+        await cargarSanciones();
+    } catch (err) {
+        showFeedback(null, err.message);
+    }
+}
 
 async function crearSancion(event) {
     event.preventDefault();
