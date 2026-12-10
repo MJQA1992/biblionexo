@@ -14,12 +14,29 @@ Reglas de la HU Agregar sanción:
       ese préstamo.
     - La fecha de fin no puede ser anterior a hoy.
     - Toda sanción nueva se crea con fecha de inicio hoy y estado "Activa".
+
+Reglas de la HU Modificar sanciones (Release 2):
+    - La sanción debe existir; si no, se lanza LookupError.
+    - Solo se modifican el motivo y la fecha de fin; el usuario y el
+      préstamo no cambian (eso sería registrar otra sanción).
+    - Debe indicarse al menos un campo y el motivo no puede quedar vacío.
+    - La fecha de fin no puede ser anterior a la fecha de inicio.
+    - Si la sanción está ligada a un préstamo, no puede quedar igual a otra
+      sanción activa y vigente del mismo préstamo con el mismo motivo.
+    - El estado se recalcula con la nueva fecha de fin: "Activa" si aún no
+      pasó y "Cumplida" si ya pasó (permite levantarla antes o extenderla).
+
+Reglas de la HU Eliminar sanciones (Release 2):
+    - La sanción debe existir; si no, se lanza LookupError.
+    - Se permite eliminar sanciones Activas o Cumplidas, para corregir
+      registros hechos por error; ninguna otra tabla depende de ellas.
+    - El borrado es físico y se devuelve un resumen de lo eliminado.
 """
 from datetime import date
 from typing import Optional
 from sqlalchemy.orm import Session, joinedload
 from app.entidades_bd import Ejemplar, Prestamo, Sancion, Usuario
-from app.contratos_datos import SancionCreate
+from app.contratos_datos import SancionCreate, SancionUpdate
 
 def sincronizar_estados(db: Session, fecha_hoy: Optional[date] = None) -> int:
     """Marca como "Cumplida" toda sanción "Activa" cuya fecha de fin ya pasó.
@@ -197,3 +214,102 @@ def consultar_sanciones(
     # Orden pedido por la HU: por fecha de inicio, de la más antigua a la más
     # reciente. El id desempata cuando dos sanciones comparten la misma fecha.
     return query.order_by(Sancion.fecha_inicio.asc(), Sancion.id.asc()).all()
+
+def _estado_por_fecha(fecha_fin: date, hoy: date) -> str:
+    """Devuelve "Activa" si la sanción sigue vigente en ``hoy``; si no, "Cumplida"."""
+    return "Activa" if fecha_fin >= hoy else "Cumplida"
+
+def modificar_sancion(db: Session, datos: SancionUpdate, fecha_hoy: Optional[date] = None) -> Sancion:
+    """Modifica el motivo y/o la fecha de fin de una sanción existente.
+
+    Valida, en este orden:
+        1. La sanción existe.
+        2. Se envió al menos un campo a modificar.
+        3. El motivo enviado no está vacío.
+        4. La fecha de fin no es anterior a la fecha de inicio.
+        5. Si está ligada a un préstamo, no duplica otra sanción activa y
+           vigente del mismo préstamo con el mismo motivo.
+    Después recalcula el estado según la nueva fecha de fin.
+
+    Args:
+        db: sesión de base de datos.
+        datos: id de la sanción y campos a modificar.
+        fecha_hoy: fecha de referencia; permite fijar "hoy" en pruebas.
+
+    Returns:
+        Sancion: sanción actualizada.
+
+    Raises:
+        LookupError: si no existe una sanción con el id indicado.
+        ValueError: con un mensaje descriptivo si alguna regla falla.
+    """
+    hoy = fecha_hoy or date.today()
+    sancion = db.query(Sancion).filter(Sancion.id == datos.sancion_id).first()
+    if sancion is None:
+        raise LookupError(f"No existe una sanción registrada con ID {datos.sancion_id}.")
+
+    if datos.motivo is None and datos.fecha_fin is None:
+        raise ValueError("Debe indicar al menos un campo a modificar.")
+
+    motivo = datos.motivo.strip() if datos.motivo is not None else sancion.motivo
+    if not motivo:
+        raise ValueError("El motivo de la sanción es obligatorio.")
+
+    fecha_fin = datos.fecha_fin if datos.fecha_fin is not None else sancion.fecha_fin
+    if fecha_fin < sancion.fecha_inicio:
+        raise ValueError(
+            "La fecha de fin no puede ser anterior a la fecha de inicio de la sanción."
+        )
+
+    estado = _estado_por_fecha(fecha_fin, hoy)
+    if sancion.prestamo_id is not None and estado == "Activa":
+        duplicada = (
+            db.query(Sancion)
+            .filter(
+                Sancion.id != sancion.id,
+                Sancion.prestamo_id == sancion.prestamo_id,
+                Sancion.motivo == motivo,
+                Sancion.estado == "Activa",
+                Sancion.fecha_fin >= hoy,
+            )
+            .first()
+        )
+        if duplicada:
+            raise ValueError("Ya existe una sanción activa para ese préstamo con el mismo motivo.")
+
+    sancion.motivo = motivo
+    sancion.fecha_fin = fecha_fin
+    sancion.estado = estado
+    db.commit()
+    db.refresh(sancion)
+    return sancion
+
+def eliminar_sancion(db: Session, sancion_id: int) -> dict:
+    """Elimina físicamente una sanción (Activa o Cumplida).
+
+    Args:
+        db: sesión de base de datos.
+        sancion_id: identificador de la sanción a eliminar.
+
+    Returns:
+        dict: resumen con ``id``, ``usuario_id``, ``usuario_nombre``,
+        ``prestamo_id``, ``motivo`` y ``estado`` de la sanción eliminada.
+
+    Raises:
+        LookupError: si no existe una sanción con el id indicado.
+    """
+    sancion = db.query(Sancion).filter(Sancion.id == sancion_id).first()
+    if sancion is None:
+        raise LookupError(f"No existe una sanción registrada con ID {sancion_id}.")
+
+    resumen = {
+        "id": sancion.id,
+        "usuario_id": sancion.usuario_id,
+        "usuario_nombre": sancion.usuario.nombre if sancion.usuario else "",
+        "prestamo_id": sancion.prestamo_id,
+        "motivo": sancion.motivo,
+        "estado": sancion.estado,
+    }
+    db.delete(sancion)
+    db.commit()
+    return resumen

@@ -93,6 +93,19 @@ class SancionCreate:
     fecha_fin: date
     prestamo_id: Optional[int] = None
 
+@dataclass
+class SancionUpdate:
+    """DTO desacoplado para modificar una sanción (entrada de reglas_sanciones.modificar_sancion).
+
+    Solo se modifican el motivo y la fecha de fin; los campos en ``None`` se
+    dejan sin cambios. El usuario y el préstamo no se cambian: sería otra
+    sanción.
+    """
+
+    sancion_id: int
+    motivo: Optional[str] = None
+    fecha_fin: Optional[date] = None
+
 # Esquemas Pydantic para peticiones y respuestas JSON de la API REST
 class LoginRequest(BaseModel):
     """Cuerpo de ``POST /api/v1/login``."""
@@ -196,6 +209,12 @@ class SancionCreateRequest(BaseModel):
     prestamo_id: Optional[int] = None
     motivo: str
     fecha_fin: date
+
+class SancionUpdateRequest(BaseModel):
+    """Cuerpo de ``PUT /api/v1/sanciones/{sancion_id}``; los campos omitidos no se modifican."""
+
+    motivo: Optional[str] = None
+    fecha_fin: Optional[date] = None
 
 class SancionResponse(BaseModel):
     """Representación de una sanción en las consultas de la API.

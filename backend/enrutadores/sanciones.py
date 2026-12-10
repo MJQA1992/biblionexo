@@ -5,6 +5,8 @@ Endpoints (prefijo ``/api/v1``):
     GET  /sanciones      -- HU Consultar sanciones (solo Bibliotecario).
     GET  /sanciones/mias -- Sanciones del usuario autenticado (cualquier rol).
     POST /sanciones      -- HU Agregar sanción (solo Bibliotecario).
+    PUT    /sanciones/{sancion_id} -- HU Modificar sanciones (solo Bibliotecario).
+    DELETE /sanciones/{sancion_id} -- HU Eliminar sanciones (solo Bibliotecario).
 """
 from datetime import date
 from typing import List, Optional
@@ -12,12 +14,20 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.conexion_bd import get_db
 from app.entidades_bd import Sancion, Usuario
-from app.contratos_datos import SancionCreate, SancionCreateRequest, SancionResponse
+from app.contratos_datos import (
+    SancionCreate,
+    SancionCreateRequest,
+    SancionResponse,
+    SancionUpdate,
+    SancionUpdateRequest,
+)
 from app.seguridad_acceso import get_current_user, require_bibliotecario
 from reglas_negocio.reglas_sanciones import (
     consultar_vencimientos,
     agregar_sancion,
     consultar_sanciones,
+    eliminar_sancion,
+    modificar_sancion,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["Sanciones y Vencimientos"])
@@ -199,3 +209,73 @@ def crear_sancion_endpoint(
         }
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+@router.put("/sanciones/{sancion_id}", response_model=SancionResponse)
+def modificar_sancion_endpoint(
+    sancion_id: int,
+    payload: SancionUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Modifica el motivo y/o la fecha de fin de una sanción.
+
+    Args:
+        sancion_id: id de la sanción a modificar.
+        payload: ``motivo`` y/o ``fecha_fin``; los omitidos se conservan.
+        db: sesión de base de datos.
+        current_user: bibliotecario autenticado (control de acceso).
+
+    Returns:
+        SancionResponse: sanción actualizada, con su estado recalculado.
+
+    Raises:
+        HTTPException 404: si la sanción no existe.
+        HTTPException 400: si no se envió ningún campo, el motivo queda
+            vacío, la fecha de fin es anterior a la de inicio o la sanción
+            quedaría duplicada.
+    """
+    datos = SancionUpdate(
+        sancion_id=sancion_id,
+        motivo=payload.motivo,
+        fecha_fin=payload.fecha_fin,
+    )
+    try:
+        sancion = modificar_sancion(db, datos)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _serializar_sancion(sancion, date.today())
+
+@router.delete("/sanciones/{sancion_id}")
+def eliminar_sancion_endpoint(
+    sancion_id: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_bibliotecario),
+):
+    """Elimina una sanción registrada (Activa o Cumplida).
+
+    Args:
+        sancion_id: id de la sanción a eliminar.
+        db: sesión de base de datos.
+        current_user: bibliotecario autenticado (control de acceso).
+
+    Returns:
+        dict: ``mensaje`` de confirmación y ``sancion`` con el resumen del
+        registro eliminado.
+
+    Raises:
+        HTTPException 404: si la sanción no existe.
+    """
+    try:
+        eliminada = eliminar_sancion(db, sancion_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return {
+        "mensaje": (
+            f"La sanción #{eliminada['id']} de {eliminada['usuario_nombre']} "
+            "fue eliminada exitosamente."
+        ),
+        "sancion": eliminada,
+    }

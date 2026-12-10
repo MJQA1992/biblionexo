@@ -16,6 +16,8 @@ Reestructura el **MVP del Sprint 1 completo** (las 11 historias del Release 1 + 
 ## Historias Implementadas (Release 2)
 1. **Préstamos:** Modificar préstamos (`PUT /api/v1/prestamos/{id}`), Eliminar préstamos (`DELETE /api/v1/prestamos/{id}`).
 2. **Usuarios:** Modificar usuario (`PUT /api/v1/usuarios/{id}`), Eliminar usuario (`DELETE /api/v1/usuarios/{id}`).
+3. **Libros:** Modificar libros (`PUT /api/v1/libros/{id}`) y, adelantada del Release 3, Eliminar libros (`DELETE /api/v1/libros/{id}`).
+4. **Sanciones:** Modificar sanciones (`PUT /api/v1/sanciones/{id}`), Eliminar sanciones (`DELETE /api/v1/sanciones/{id}`).
 
 En el Sprint 2 el usuario incorpora **cédula, nombres, apellidos y teléfono**, como pide la HU Registrar Usuario. Si ya tenías una base local de una versión anterior, bórrala y vuelve a poblarla (no hay migraciones):
 ```bash

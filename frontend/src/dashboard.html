@@ -264,7 +264,9 @@
         </div>
     </section>
 
-    <!-- 6. SANCIONES (HU: Consultar sanciones, Agregar sanción) -->
+    <!-- 6. SANCIONES (HU: Consultar sanciones, Agregar sanción, Modificar sanciones, Eliminar sanciones)
+         En modo Bibliotecario cada fila tiene Ver detalle, Modificar (abre
+         #modal-editar-sancion) y Eliminar (pide confirmación antes del DELETE). -->
     <section id="sec-sanciones" class="tab-section">
         <!-- Modo Bibliotecario: consulta completa con filtros y alta -->
         <div id="sanciones-modo-bibliotecario">
@@ -355,6 +357,26 @@
     <div class="modal-acciones">
         <button type="button" class="btn-secundario" onclick="cerrarDetalleSancion()">Cerrar</button>
     </div>
+</dialog>
+<!-- Modal: Modificar sanción (Sprint 2). Solo se editan el motivo y la fecha de fin. -->
+<dialog id="modal-editar-sancion" class="modal" aria-labelledby="modal-editar-sancion-titulo">
+    <form id="form-modificar-sancion" onsubmit="modificarSancion(event)">
+        <div class="modal-cabecera">
+            <h2 id="modal-editar-sancion-titulo">Modificar Sanción <small id="mod-sanc-etiqueta"></small></h2>
+            <button type="button" class="modal-cerrar" onclick="cerrarModalEditarSancion()" aria-label="Cerrar">&times;</button>
+        </div>
+        <div id="mod-sanc-error" class="alert-err" style="display:none;"></div>
+        <p class="modal-ayuda" id="mod-sanc-lector"></p>
+        <div class="form-grid">
+            <div><label for="mod-sanc-motivo">Motivo</label><br><input type="text" id="mod-sanc-motivo" maxlength="255" required></div>
+            <div><label for="mod-sanc-fin">Suspendido hasta</label><br><input type="date" id="mod-sanc-fin" required></div>
+        </div>
+        <p class="modal-ayuda">La fecha de fin no puede ser anterior a la de inicio. Si la nueva fecha ya pasó, la sanción queda Cumplida (se levanta); si es hoy o futura, queda Activa.</p>
+        <div class="modal-acciones">
+            <button type="button" class="btn-secundario" onclick="cerrarModalEditarSancion()">Cancelar</button>
+            <button type="submit" id="mod-sanc-guardar">Guardar cambios</button>
+        </div>
+    </form>
 </dialog>
 <script src="controlador_vista.js"></script>
 <!-- Lógica del panel (se carga al final, cuando el DOM ya existe) -->
